@@ -12,7 +12,7 @@
 从本目录运行 docker compose，**build context 会自动上溯到项目根目录**（见 docker-compose.yml `context: ../..`）：
 
 ```powershell
-cd 'd:\工程\A数联千机\运营后台\Web部署配置'
+cd 'e:\项目\DataNexus\运营后台\Web部署配置'
 docker compose up -d --build
 # 健康检查：http://127.0.0.1:3000/health
 ```

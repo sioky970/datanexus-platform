@@ -4,4 +4,4 @@
 # 这里通过 ORT_LIB_LOCATION 指向本地打包的 CPU 版 ONNX Runtime 1.20.0 动态库，
 # 链接时使用 lib/onnxruntime.lib（导入库），运行时把 onnxruntime.dll 放到 exe 同级。
 [env]
-ORT_LIB_LOCATION = "E:/项目/A数联千机/用户端/Windows桌面端/src-tauri/onnxruntime/lib"
+ORT_LIB_LOCATION = "E:/项目/DataNexus/用户端/Windows桌面端/src-tauri/onnxruntime/lib"

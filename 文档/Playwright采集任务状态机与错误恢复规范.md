@@ -308,7 +308,7 @@ navigating / collecting / downloading / parsing
 
 ## 12. 与协议文档的关系
 
-本状态机文档与 [京东采集命令协议与Sidecar接口规范.md](file:///d:/工程/A数联千机/文档/京东采集命令协议与Sidecar接口规范.md) 的关系：
+本状态机文档与 [京东采集命令协议与Sidecar接口规范.md](file:///e:/项目/DataNexus/文档/京东采集命令协议与Sidecar接口规范.md) 的关系：
 
 - 协议文档定义命令名、请求响应结构、进度回传格式
 - 本文档定义这些状态和错误在业务流程中的含义与恢复动作

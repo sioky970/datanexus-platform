@@ -10,7 +10,7 @@
  *        - cd 运营后台/Web部署配置 && docker compose up -d --build
  *
  * 用法（PowerShell，从部署配置目录运行）：
- *   cd 'd:\工程\A数联千机\运营后台\Web部署配置'
+ *   cd 'e:\项目\DataNexus\运营后台\Web部署配置'
  *   npm i --no-save ssh2 ssh2-sftp-client
  *   node deploy.cjs
  *

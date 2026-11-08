@@ -187,7 +187,7 @@
 ### Windows 本机
 
 ```powershell
-cd d:\工程\A数联千机\运营后台\Go平台后端
+cd e:\项目\DataNexus\运营后台\Go平台后端
 powershell -ExecutionPolicy Bypass -File .\scripts\go-local.ps1 version
 powershell -ExecutionPolicy Bypass -File .\scripts\go-local.ps1 env
 powershell -ExecutionPolicy Bypass -File .\scripts\go-local.ps1 gopls
@@ -208,7 +208,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\go-local.ps1 build
 如需同步代码并完成编译部署：
 
 ```powershell
-cd d:\工程\A数联千机\运营后台\Go平台后端
+cd e:\项目\DataNexus\运营后台\Go平台后端
 powershell -ExecutionPolicy Bypass -File .\scripts\deploy-server.ps1
 ```
 
@@ -222,7 +222,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\deploy-server.ps1
 ## 本地运行
 
 ```powershell
-cd d:\工程\A数联千机\运营后台\Go平台后端
+cd e:\项目\DataNexus\运营后台\Go平台后端
 powershell -ExecutionPolicy Bypass -File .\scripts\go-local.ps1 run
 ```
 
@@ -592,7 +592,7 @@ AI 中转鉴权约定：
 如需安装 MinIO 定时备份任务：
 
 ```powershell
-cd d:\工程\A数联千机\运营后台\Go平台后端
+cd e:\项目\DataNexus\运营后台\Go平台后端
 powershell -ExecutionPolicy Bypass -File .\scripts\install-minio-backup.ps1 -RunNow
 ```
 
@@ -613,7 +613,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-minio-backup.ps1 -Run
 如需安装 MinIO 定时巡检任务：
 
 ```powershell
-cd d:\工程\A数联千机\运营后台\Go平台后端
+cd e:\项目\DataNexus\运营后台\Go平台后端
 powershell -ExecutionPolicy Bypass -File .\scripts\install-minio-monitor.ps1 -RunNow
 ```
 
