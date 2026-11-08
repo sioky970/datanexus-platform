@@ -1,0 +1,13 @@
+{
+  "name": "datanexus-mobile",
+  "version": "1.0.0",
+  "description": "数联千机移动端",
+  "scripts": {
+    "dev:h5": "uni",
+    "build:h5": "uni build"
+  },
+  "dependencies": {
+    "@dcloudio/uni-ui": "^1.5.12",
+    "@icon-park/vue-next": "^1.4.2"
+  }
+}

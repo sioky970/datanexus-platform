@@ -1,0 +1,96 @@
+{
+	"pages": [
+		{
+			"path": "pages/login/login",
+			"style": {
+				"navigationBarTitleText": "",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/chat/chat",
+			"style": {
+				"navigationBarTitleText": "数联AI",
+				"navigationBarTextStyle": "white",
+				"navigationBarBackgroundColor": "#0f1117"
+			}
+		},
+		{
+			"path": "pages/dashboard/dashboard",
+			"style": {
+				"navigationBarTitleText": "数据总览",
+				"navigationBarTextStyle": "white",
+				"navigationBarBackgroundColor": "#0f1117"
+			}
+		},
+		{
+			"path": "pages/store/store",
+			"style": {
+				"navigationBarTitleText": "店铺 · 广告",
+				"navigationBarTextStyle": "white",
+				"navigationBarBackgroundColor": "#0f1117"
+			}
+		},
+		{
+			"path": "pages/report/report",
+			"style": {
+				"navigationBarTitleText": "分析报告",
+				"navigationBarTextStyle": "white",
+				"navigationBarBackgroundColor": "#0f1117"
+			}
+		},
+		{
+			"path": "pages/profile/profile",
+			"style": {
+				"navigationBarTitleText": "我的",
+				"navigationBarTextStyle": "white",
+				"navigationBarBackgroundColor": "#0f1117"
+			}
+		},
+		{
+			"path": "pages/index/index",
+			"style": {
+				"navigationBarTitleText": ""
+			}
+		}
+	],
+	"tabBar": {
+		"custom": true,
+		"color": "#6b7280",
+		"selectedColor": "#6366f1",
+		"backgroundColor": "#161b27",
+		"borderStyle": "black",
+		"list": [
+			{
+				"pagePath": "pages/chat/chat",
+				"text": "数联AI"
+			},
+			{
+				"pagePath": "pages/dashboard/dashboard",
+				"text": "总览"
+			},
+			{
+				"pagePath": "pages/store/store",
+				"text": "店铺"
+			},
+			{
+				"pagePath": "pages/report/report",
+				"text": "报告"
+			},
+			{
+				"pagePath": "pages/profile/profile",
+				"text": "我的"
+			}
+		]
+	},
+	"globalStyle": {
+		"navigationBarTextStyle": "white",
+		"navigationBarTitleText": "数联千机",
+		"navigationBarBackgroundColor": "#0f1117",
+		"backgroundColor": "#0f1117",
+		"app-plus": {
+			"background": "#0f1117"
+		}
+	},
+	"uniIdRouter": {}
+}

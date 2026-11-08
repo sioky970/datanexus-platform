@@ -1,0 +1,17 @@
+{
+  "name": "datanexus-collect-engine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "数联千机采集引擎（服务器无头采集服务与 Windows 客户端 sidecar 共用真源）",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-engine.mjs",
+    "sync:check": "node scripts/sync-engine.mjs --check"
+  },
+  "peerDependencies": {
+    "playwright": "1.52.0"
+  }
+}

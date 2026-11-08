@@ -1,0 +1,104 @@
+# ════════════════════════════════════════════════════════════════════
+# 数联千机（DataNexus）· 备份仓库 .gitignore
+# 目标：只保留源代码 / 配置模板 / 文档 / 提示词快照，
+#       排除依赖、构建产物、二进制、密钥、日志与一次性调试脚本。
+# ════════════════════════════════════════════════════════════════════
+
+# ── 依赖与构建产物 ──────────────────────────────────────────────
+node_modules/
+dist/
+build/
+unpackage/
+target/
+gen/
+binaries/
+bin/
+*.exe
+*.msi
+*.dll
+*.lib
+*.pdb
+*.rlib
+*.rmeta
+*.class
+*.o
+*.a
+
+# ── 桌面端随包资源（Chromium 内核 / node.exe / 安装产物，单文件数百 MB）──
+用户端/Windows桌面端/src-tauri/resources/
+用户端/Windows桌面端/resources/
+# sidecar 的 engine/ 是 sync-engine.mjs 由「采集引擎/」真源生成的副本
+用户端/Windows桌面端/sidecar/playwright-sidecar/engine/
+用户端/Windows桌面端/sidecar/playwright-sidecar/.debug/
+
+# ── 本地工具链（Go SDK 等，约 200MB / 1.4 万文件）──────────────────
+.tools/
+
+# ── 环境变量（仅保留示例）──────────────────────────────────────
+.env
+.env.*
+!.env.example
+
+# ── 密钥 / 证书 / 私钥 ─────────────────────────────────────────
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.crt
+*.cer
+*.keystore
+id_rsa*
+id_ed25519*
+
+# ── 日志与运行态 ───────────────────────────────────────────────
+*.log
+logs/
+profiles/
+.debug/
+.dbg/
+_tmp_shots/
+
+# ── 一次性调试 / 排障脚本与临时产物 ─────────────────────────────
+diag_*.sh
+diag_*.dart
+deploy_*.sh
+temp_*.sh
+temp_*.sql
+temp_check_*.sql
+repro_*.sh
+reset_pwd.py
+probe.txt
+rel3_exit.txt
+*.tmp
+.tmp_*
+*.orig
+*.rej
+
+# ── 部署用构建产物与发布包（Linux Go 可执行文件 / 前端 dist 压缩包 / 发布 tarball）──
+运营后台/Go平台后端/datanexus-*-linux*
+运营后台/Go平台后端/datanexus-linux
+运营后台/Go平台后端/datanexus-server-*
+用户端/用户web前端/*.zip
+运营后台/管理后台前端/arco-design-pro-vite/*.zip
+运营后台/Web部署配置/*.tar.gz
+运营后台/Web部署配置/*.tgz
+
+# ── 真实店铺业务数据（含商户 shopId 与离线报表，不入库）───────────
+真实店铺文档数据/
+真实店铺文档数据.zip
+模拟成本数据.xlsx
+
+# ── 根目录历史截图（排障留痕，非源码）──────────────────────────
+/batch_running.png
+/fix_verify_screenshot.png
+/test_result_screenshot.png
+
+# ── 系统噪音 ───────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+.trae/
+.qoder/

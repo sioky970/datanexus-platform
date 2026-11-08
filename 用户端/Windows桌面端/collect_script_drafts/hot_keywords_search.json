@@ -1,0 +1,63 @@
+{
+  "scriptCode": "hot_keywords_search",
+  "scriptName": "京东商智-热门关键词搜索采集（细分词）",
+  "scriptVersion": "1.0.0-draft",
+  "description": "按方式 A（页面操作）在商智「热门关键词」页搜索用户细分词并解析结果列表。搜索词来源：平台后端 GET /api/industry/binding 返回的 subIndustry（细分词），由 Rust 侧注入为 {{subIndustry}}（见同目录 README.md 注入说明）。",
+  "steps": [
+    {
+      "seq": 1,
+      "action": "navigate",
+      "name": "打开热门关键词页",
+      "args": {
+        "url": "https://jdsz.jd.com/squidweb/view/industry/hotKeywords.html"
+      }
+    },
+    {
+      "seq": 2,
+      "action": "wait",
+      "name": "等待搜索表单渲染",
+      "args": {
+        "selector": "input.jmtd-input-input",
+        "timeoutSecs": 30
+      }
+    },
+    {
+      "seq": 3,
+      "action": "input",
+      "name": "填入细分词到搜索词表单",
+      "args": {
+        "selector": "input.jmtd-input-input",
+        "value": "{{subIndustry}}"
+      },
+      "retryCount": 1,
+      "onError": "fail"
+    },
+    {
+      "seq": 4,
+      "action": "click",
+      "name": "点击查询按钮",
+      "args": {
+        "text": "查询",
+        "index": 0
+      }
+    },
+    {
+      "seq": 5,
+      "action": "wait",
+      "name": "等待结果表格加载",
+      "args": {
+        "selector": "table.jmt-table-main tbody tr",
+        "timeoutSecs": 30
+      }
+    },
+    {
+      "seq": 6,
+      "action": "extract",
+      "name": "解析结果列表",
+      "args": {
+        "script": "(function(){\n  var rows = document.querySelectorAll('table.jmt-table-main tbody tr');\n  var list = [];\n  for (var i = 0; i < rows.length; i++) {\n    var tds = rows[i].cells;\n    if (!tds || tds.length < 11) { continue; }\n    list.push({\n      rank: (tds[0].textContent || '').trim(),\n      keyword: (tds[1].textContent || '').trim(),\n      searchCount: (tds[2].textContent || '').trim(),\n      clickCount: (tds[3].textContent || '').trim(),\n      clickRate: (tds[4].textContent || '').trim(),\n      dealAmount: (tds[5].textContent || '').trim(),\n      dealRate: (tds[6].textContent || '').trim(),\n      bidPrice: (tds[7].textContent || '').trim(),\n      hotGoods: (tds[8].textContent || '').trim(),\n      shopExpose: (tds[9].textContent || '').trim()\n    });\n  }\n  return JSON.stringify({ rows: list.length, list: list });\n})()"
+      },
+      "outputKey": "hotKeywords"
+    }
+  ]
+}

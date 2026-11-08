@@ -1,0 +1,28 @@
+# build context = 项目根目录，因此忽略路径以根目录为基准
+# 通用
+**/node_modules
+**/.git
+**/.vscode
+**/.idea
+**/.DS_Store
+**/*.log
+
+# 与 web 镜像无关的兄弟模块（避免拷入 build context）
+用户端/Windows桌面端/
+用户端/用户移动端前端/
+品牌资源/
+文档/
+*.zip
+
+# 部署相关本地脚本（不需要进容器）
+运营后台/Web部署配置/deploy.cjs
+运营后台/Web部署配置/_diag.cjs
+运营后台/Web部署配置/release.tar.gz
+运营后台/Web部署配置/release-pack/
+
+# 构建产物（容器内会重新生成）
+用户端/用户web前端/dist
+运营后台/Web后端/dist
+
+# 数据 / 临时文件（持久化卷挂载）
+运营后台/Web后端/data

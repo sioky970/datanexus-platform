@@ -1,0 +1,25 @@
+services:
+  web:
+    build:
+      # build context 设为项目根目录，以便同时访问 `用户端/` 与 `运营后台/` 两个兄弟目录
+      context: ../..
+      dockerfile: 运营后台/Web部署配置/Dockerfile
+    image: datanexus-web:latest
+    container_name: datanexus-web
+    restart: unless-stopped
+    # 仅暴露到宿主机本地，由宝塔 Nginx 反代到 80/443
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      # SQLite + 上传文件持久化到宿主机
+      - ./data:/app/backend/data
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOST: "0.0.0.0"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s

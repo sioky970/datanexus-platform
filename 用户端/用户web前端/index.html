@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>京策云图 Datum Nebula · 面向京东电商商家的 AI 赋能平台</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <script>
+      // 老内核浏览器提示（2026-09-15）：Tailwind v4 产物依赖 Chrome 111+ 特性
+      // （color-mix/:has/svh），360/QQ 等老内核浏览器会布局错乱；检测到则顶栏提示
+      (function () {
+        try {
+          var ua = navigator.userAgent;
+          var m = ua.match(/Chrom(?:e|ium)\/(\d+)/);
+          var v = m ? parseInt(m[1], 10) : 0;
+          var isIE = /MSIE |Trident\//.test(ua);
+          if ((v && v < 105) || isIE) {
+            var show = function () {
+              var b = document.createElement('div');
+              b.id = '__browser_hint__';
+              b.style.cssText =
+                'position:fixed;top:0;left:0;right:0;z-index:2147483000;background:#fef3c7;color:#92400e;font:13px/1.5 system-ui,sans-serif;padding:8px 48px 8px 16px;text-align:center;';
+              b.innerHTML =
+                '当前浏览器内核版本过旧（Chromium ' + (v || 'IE') + '），页面显示可能异常。建议使用最新版 Chrome / Edge 浏览器获得完整体验。<span id="__browser_hint_x" style="position:absolute;right:16px;cursor:pointer;text-decoration:underline;">关闭</span>';
+              document.body.appendChild(b);
+              document.getElementById('__browser_hint_x').onclick = function () {
+                b.remove();
+                try { localStorage.setItem('__browser_hint_dismissed', '1'); } catch (e) {}
+              };
+            };
+            var dismissed = false;
+            try { dismissed = localStorage.getItem('__browser_hint_dismissed') === '1'; } catch (e) {}
+            if (!dismissed) {
+              if (document.body) show();
+              else document.addEventListener('DOMContentLoaded', show);
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

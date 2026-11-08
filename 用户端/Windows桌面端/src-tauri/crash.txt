@@ -1,0 +1,41 @@
+﻿[2026-08-24 04:31:57.710] [INFO] [src\lib.rs:142] [webview2] 閲囬泦瀹堟姢寮曟搸鎺ョ鎴愬姛: 瀹堟姢寮曟搸宸插氨缁細宸叉帴绠″唴缃祻瑙堝櫒涓庤嚜鍔ㄥ寲鏍囩椤?[2026-08-24 04:31:57.712] [INFO] [src\browser_manager.rs:700] [page-patch] 寮€鍙戞ā寮忓湴鍧€鏍?宸叉敞鍐屽埌鏂版枃妗?[2026-08-24 04:31:57.713] [INFO] [src\browser_manager.rs:833] [page-patch] 寮€鍙戞ā寮忓凡鍒囨崲鍒?true锛堜綔鐢ㄤ簬褰撳墠鏍囩锛?[2026-08-24 04:32:00.370] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\reqwest-0.12.28\src\connect.rs:929] starting new connection: https://www.datanexus-agent.com/
+[2026-08-24 04:32:02.632] [INFO] [src\lib.rs:1225] 绾?Rust OCR 寮曟搸鍒濆鍖栧畬鎴愶紙E:\椤圭洰\A鏁拌仈鍗冩満\鐢ㄦ埛绔痋Windows妗岄潰绔痋src-tauri\resources\ocr锛?[2026-08-24 04:32:11.016] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\reqwest-0.12.28\src\connect.rs:929] starting new connection: https://www.datanexus-agent.com/
+[2026-08-24 04:32:12.628] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\reqwest-0.12.28\src\connect.rs:929] starting new connection: https://www.datanexus-agent.com/
+[2026-08-24 04:32:47.697] [INFO] [src\lib.rs:1270] OCR 璇嗗埆瀹屾垚锛屽叡 205 琛屾枃瀛?[2026-08-24 04:32:47.698] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\reqwest-0.12.28\src\connect.rs:929] starting new connection: https://www.datanexus-agent.com/
+[2026-08-24 04:36:36.669] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tao-0.34.8\src\platform_impl\windows\event_loop\runner.rs:362] NewEvents emitted without explicit RedrawEventsCleared
+[2026-08-24 04:36:36.672] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tao-0.34.8\src\platform_impl\windows\event_loop\runner.rs:347] RedrawEventsCleared emitted without explicit MainEventsCleared
+[2026-08-24 04:47:53.993] [INFO] [src\logging.rs:86] [logging] 鏃ュ織鍚庣宸插垵濮嬪寲: C:\Users\97066\AppData\Roaming\com.datanexus.app\logs\datanexus.log
+[2026-08-24 04:47:53.994] [INFO] [src\webview2_debug.rs:119] [webview2-debug] WEBVIEW2_USER_DATA_FOLDER=C:\Users\97066\AppData\Roaming\com.datanexus.app\webview2-profile
+[2026-08-24 04:47:53.995] [INFO] [src\webview2_debug.rs:144] [webview2-debug] 宸茶缃?WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223
+[2026-08-24 04:47:55.034] [INFO] [src\lib.rs:2990] 涓荤獥鍙ｅ昂瀵镐笂闄愯缃负灞忓箷 80%: 2752x1152 (鐗╃悊)
+[2026-08-24 04:48:05.761] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\reqwest-0.12.28\src\connect.rs:929] starting new connection: https://www.datanexus-agent.com/
+[2026-08-24 04:48:05.762] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\reqwest-0.12.28\src\connect.rs:929] starting new connection: https://www.datanexus-agent.com/
+[2026-08-24 04:48:07.357] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\reqwest-0.12.28\src\connect.rs:929] starting new connection: https://www.datanexus-agent.com/
+[2026-08-24 04:48:08.334] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\reqwest-0.12.28\src\connect.rs:929] starting new connection: https://www.datanexus-agent.com/
+[2026-08-24 04:49:59.349] [INFO] [src\lib.rs:69] [webview2] open_jd_browser_window: 妫€鏌ョ獥鍙?jd_browser
+[2026-08-24 04:49:59.349] [INFO] [src\lib.rs:77] [webview2] 鍒涘缓绐楀彛锛孶RL=https://sz.jd.com/szweb/sz/view/index/home.html
+[2026-08-24 04:49:59.349] [INFO] [src\lib.rs:93] [webview2] 绐楀彛鍒涘缓鎴愬姛 label=jd_browser
+[2026-08-24 04:50:01.948] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tao-0.34.8\src\platform_impl\windows\event_loop\runner.rs:362] NewEvents emitted without explicit RedrawEventsCleared
+[2026-08-24 04:50:01.952] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tao-0.34.8\src\platform_impl\windows\event_loop\runner.rs:347] RedrawEventsCleared emitted without explicit MainEventsCleared
+[2026-08-24 04:50:02.079] [INFO] [src\lib.rs:104] [webview2] connect_webview2: 璇锋眰 CDP 绔偣 http://127.0.0.1:9223/json/version
+[2026-08-24 04:50:02.079] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\reqwest-0.12.28\src\connect.rs:929] starting new connection: http://127.0.0.1:9223/
+[2026-08-24 04:50:02.080] [INFO] [src\lib.rs:111] [webview2] CDP 绔偣鍝嶅簲 HTTP 200 OK
+[2026-08-24 04:50:02.081] [INFO] [src\lib.rs:127] [webview2] 鍙栧緱 webSocketDebuggerUrl锛屽紑濮?attach
+[2026-08-24 04:50:02.081] [INFO] [src\browser_manager.rs:3164] [browser-manager] connect_webview2: 闄勫姞鍐呯疆 WebView2 ws://127.0.0.1:9223/devtools/browser/86e9a875-8951-41da-b73d-9bb222d5ff2c
+[2026-08-24 04:50:02.081] [INFO] [src\browser_manager.rs:3138] [browser-manager] connect: 闄勫姞 CDP 閫氶亾 ws://127.0.0.1:9223/devtools/browser/86e9a875-8951-41da-b73d-9bb222d5ff2c
+[2026-08-24 04:50:02.082] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tungstenite-0.23.0\src\handshake\client.rs:101] Client handshake done.
+[2026-08-24 04:50:02.082] [INFO] [src\browser_manager.rs:3145] [browser-manager] Browser::connect 鎴愬姛锛屽惎鍔ㄤ簨浠跺惊鐜?[2026-08-24 04:50:02.082] [INFO] [src\browser_manager.rs:3155] [browser-manager] CDP 闄勫姞瀹屾垚
+[2026-08-24 04:50:02.082] [INFO] [src\browser_manager.rs:3167] [browser-manager] WebView2 闄勫姞鎴愬姛: 宸茶繛鎺ュ埌 Chrome 娴忚鍣?[2026-08-24 04:50:02.082] [INFO] [src\lib.rs:132] [webview2] attach 鎴愬姛: 宸茶繛鎺ュ埌 Chrome 娴忚鍣?[2026-08-24 04:50:02.387] [INFO] [src\browser_manager.rs:480] 瀹堟姢寮曟搸锛氬凡鎺ョ浜笢鍟嗗鍚庡彴鏍囩 (target=3C012A7673EEF296967F0B459F6D3C43, url=https://jdsz.jd.com/szweb/view/index/home.html)
+[2026-08-24 04:50:02.393] [INFO] [src\browser_manager.rs:700] [page-patch] 鍚岄〉瀵艰埅鎷︽埅 宸叉敞鍐屽埌鏂版枃妗?[2026-08-24 04:50:02.447] [INFO] [src\browser_manager.rs:700] [page-patch] 寮€鍙戞ā寮忓湴鍧€鏍?宸叉敞鍐屽埌鏂版枃妗?[2026-08-24 04:50:02.450] [INFO] [src\browser_manager.rs:724] [page-patch] 宸插畨瑁呭埌鏍囩 (target=3C012A7673EEF296967F0B459F6D3C43, dev_mode=false)
+[2026-08-24 04:50:02.451] [INFO] [src\browser_manager.rs:800] 瀹堟姢寮曟搸锛氬凡鎺ョ鍐呯疆娴忚鍣ㄥ苟缁戝畾鑷姩鍖栨爣绛鹃〉
+[2026-08-24 04:50:02.451] [INFO] [src\lib.rs:142] [webview2] 閲囬泦瀹堟姢寮曟搸鎺ョ鎴愬姛: 瀹堟姢寮曟搸宸插氨缁細宸叉帴绠″唴缃祻瑙堝櫒涓庤嚜鍔ㄥ寲鏍囩椤?[2026-08-24 04:50:02.455] [INFO] [src\browser_manager.rs:700] [page-patch] 寮€鍙戞ā寮忓湴鍧€鏍?宸叉敞鍐屽埌鏂版枃妗?[2026-08-24 04:50:02.484] [INFO] [src\browser_manager.rs:833] [page-patch] 寮€鍙戞ā寮忓凡鍒囨崲鍒?true锛堜綔鐢ㄤ簬褰撳墠鏍囩锛?[2026-08-24 04:50:05.387] [DEBUG] [C:\Users\97066\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\reqwest-0.12.28\src\connect.rs:929] starting new connection: https://www.datanexus-agent.com/
+[2026-08-24 04:50:07.252] [INFO] [src\lib.rs:1225] 绾?Rust OCR 寮曟搸鍒濆鍖栧畬鎴愶紙E:\椤圭洰\A鏁拌仈鍗冩満\鐢ㄦ埛绔痋Windows妗岄潰绔痋src-tauri\resources\ocr锛?[2026-08-24 04:52:12.102] [INFO] [src\logging.rs:86] [logging] 鏃ュ織鍚庣宸插垵濮嬪寲: C:\Users\97066\AppData\Roaming\com.datanexus.app\logs\datanexus.log
+[2026-08-24 04:52:12.103] [INFO] [src\webview2_debug.rs:119] [webview2-debug] WEBVIEW2_USER_DATA_FOLDER=C:\Users\97066\AppData\Roaming\com.datanexus.app\webview2-profile
+[2026-08-24 04:52:12.103] [INFO] [src\webview2_debug.rs:144] [webview2-debug] 宸茶缃?WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223
+[2026-08-24 04:59:11.067] [INFO] [src\logging.rs:86] [logging] 鏃ュ織鍚庣宸插垵濮嬪寲: C:\Users\97066\AppData\Roaming\com.datanexus.app\logs\datanexus.log
+[2026-08-24 04:59:11.068] [INFO] [src\webview2_debug.rs:119] [webview2-debug] WEBVIEW2_USER_DATA_FOLDER=C:\Users\97066\AppData\Roaming\com.datanexus.app\webview2-profile
+[2026-08-24 04:59:11.068] [INFO] [src\webview2_debug.rs:144] [webview2-debug] 宸茶缃?WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223
+[2026-08-24 05:01:26.586] [INFO] [src\logging.rs:86] [logging] 鏃ュ織鍚庣宸插垵濮嬪寲: C:\Users\97066\AppData\Roaming\com.datanexus.app\logs\datanexus.log
+[2026-08-24 05:01:26.587] [INFO] [src\webview2_debug.rs:119] [webview2-debug] WEBVIEW2_USER_DATA_FOLDER=C:\Users\97066\AppData\Roaming\com.datanexus.app\webview2-profile
+[2026-08-24 05:01:26.587] [INFO] [src\webview2_debug.rs:144] [webview2-debug] 宸茶缃?WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223
+

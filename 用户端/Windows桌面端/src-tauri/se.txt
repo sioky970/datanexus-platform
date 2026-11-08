@@ -1,0 +1,67 @@
+    Blocking waiting for file lock on build directory
+   Compiling tauri-app v0.1.0 (E:\项目\A数联千机\用户端\Windows桌面端\src-tauri)
+warning: unused variable: `output`
+    --> src\browser_manager.rs:2881:9
+     |
+2881 |     let output = Command::new("taskkill")
+     |         ^^^^^^ help: if this is intentional, prefix it with an underscore: `_output`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `step_status` is never read
+   --> src\collect_script.rs:103:31
+    |
+103 |         let mut step_status = "success".to_string();
+    |                               ^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+109 |                     step_status = "success".to_string();
+    |                     ----------- `step_status` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `step_error` is never read
+   --> src\collect_script.rs:105:30
+    |
+105 |         let mut step_error = String::new();
+    |                              ^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+111 |                     step_error = String::new();
+    |                     ---------- `step_error` is overwritten here before the previous value is read
+
+warning: unused variable: `ctx`
+   --> src\collect_script.rs:209:5
+    |
+209 |     ctx: &mut Map<String, Value>,
+    |     ^^^ help: if this is intentional, prefix it with an underscore: `_ctx`
+
+warning: methods `start_guard`, `launch_browser`, and `spawn_heartbeat` are never used
+    --> src\browser_manager.rs:753:18
+     |
+ 727 | impl BrowserGuard {
+     | ----------------- methods in this implementation
+...
+ 753 |     pub async fn start_guard(&self) -> Result<String, String> {
+     |                  ^^^^^^^^^^^
+...
+1173 |     async fn launch_browser(&self) -> Result<(), String> {
+     |              ^^^^^^^^^^^^^^
+...
+1263 |     async fn spawn_heartbeat(&self) {
+     |              ^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `is_chrome_debug_port_ready` is never used
+    --> src\browser_manager.rs:2919:4
+     |
+2919 | fn is_chrome_debug_port_ready() -> bool {
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `get_chrome_ws_url_sync` is never used
+    --> src\browser_manager.rs:2929:4
+     |
+2929 | fn get_chrome_ws_url_sync() -> Result<String, String> {
+     |    ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `tauri-app` (lib) generated 7 warnings (run `cargo fix --lib -p tauri-app` to apply 2 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 26s

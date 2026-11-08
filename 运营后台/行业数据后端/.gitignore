@@ -1,0 +1,21 @@
+# 环境变量（含密码，禁止提交）
+.env
+.env.local
+.env.production
+
+# Go 编译产物
+*.exe
+*.exe~
+datanexus-industry
+datanexus-industry-linux
+datanexus-industry-linux-amd64
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db

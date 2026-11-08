@@ -1,0 +1,22 @@
+{
+  "name": "datanexus-playwright-sidecar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "数联千机 Windows 客户端采集 sidecar（Node + Playwright，真窗口供本机扫码登录）",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/main.js",
+    "dev": "node scripts/dev.mjs",
+    "drive": "node scripts/drive.mjs",
+    "sync": "node scripts/sync-engine.mjs",
+    "sync:check": "node scripts/sync-engine.mjs --check",
+    "install:browser": "playwright install chromium"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "playwright": "1.52.0"
+  }
+}

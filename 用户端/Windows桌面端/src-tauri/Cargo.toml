@@ -1,0 +1,53 @@
+[package]
+name = "tauri-app"
+version = "0.1.0"
+description = "A Tauri App"
+authors = ["you"]
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "tauri_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+# ── 开发编译加速（2026-09-03）──────────────────────────────────────────
+# debug=false：减少调试符号，明显加快增量编译与链接速度（panic 时缺少源码级堆栈）；
+# opt-level=1：对本 crate 做轻量优化，减少未优化 MIR 导致的链接开销，编译时长影响很小。
+# 若需完整调试体验可临时移除本段，恢复默认（opt-level=0 + 完整 debug 符号）。
+[profile.dev]
+opt-level = 1
+debug = false
+incremental = true
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+futures = "0.3"
+log = { version = "0.4", features = ["std"] }
+chrono = "0.4"
+shellexpand = "3.1"
+reqwest = { version = "0.12", features = ["json", "multipart", "stream", "rustls-tls"], default-features = false }
+base64 = "0.22.1"
+rusqlite = { version = "0.31", features = ["bundled"] }
+image = { version = "0.25", features = ["png"] }
+tauri-plugin-shell = "2.3.5"
+calamine = "0.26"
+docx-lite = "0.1"
+unpdf = "0.7"
+rust_xlsxwriter = "0.82"
+tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2"
+url = "2"
+ppocr-rs = "0.7.3"
+
