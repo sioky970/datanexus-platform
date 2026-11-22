@@ -28,3 +28,26 @@ ssh -i lhins-ex4xbjqa.pem ubuntu@82.156.147.251
 - 绑定密钥对后密码登录已失效，只能使用本私钥登录。
 - 私钥一旦泄露，立即在 Lighthouse 控制台解绑并删除该密钥对，重新生成。
 - 禁止复制到公开仓库、公开聊天、工单或截图中。
+
+## SSH 私钥：`SSH/lhins-5yr06emm.pem`
+
+| 项 | 值 |
+|---|---|
+| 实例 ID | `lhins-5yr06emm` |
+| 公网 IP | `49.233.176.207` |
+| 私网 IP | `10.2.4.8` |
+| 地域 | 北京七区（`ap-beijing-7`） |
+| 系统 | Ubuntu Server 26.04 LTS 64bit |
+| 配置 | 2 核 2G / 50G SSD |
+| 登录用户 | `ubuntu` |
+| 密钥对 | `datanexus_bj2_20261123`（`lhkp-dp868yby`） |
+| 用途 | 当前空载，未部署业务（用途待确认） |
+| 备份时间 | 2026-11-23 |
+
+登录：
+
+```bash
+ssh -i lhins-5yr06emm.pem ubuntu@49.233.176.207
+```
+
+说明：系统为 2026-11-12 创建的近乎全新环境，无 Docker、无 Node/Go/Rust，除腾讯云组件外无额外服务。
