@@ -51,3 +51,35 @@ ssh -i lhins-5yr06emm.pem ubuntu@49.233.176.207
 ```
 
 说明：系统为 2026-11-12 创建的近乎全新环境，无 Docker、无 Node/Go/Rust，除腾讯云组件外无额外服务。
+
+## DeepSeek Harness 部署（lhins-5yr06emm）
+
+| 项 | 值 |
+|---|---|
+| 版本 | `@deepseek-ai/dsh@0.2.2-rc.5`（开源 npm 包） |
+| Node | v24.22.3（`/usr/local/lib/nodejs/`） |
+| 服务 | `dsh.service`（systemd，开机自启） |
+| 监听 | `127.0.0.1:3080`（未开放公网） |
+| 工作目录 | `/home/ubuntu/workspace` |
+| 模型路由 | SiliconFlow（`openai-completions`） |
+| 默认模型 | `deepseek-ai/DeepSeek-V4.1-Flash` |
+| 备用模型 | `deepseek-ai/DeepSeek-V4-Pro` |
+| 凭据 | 服务器 `~/.dsh/.credentials.yaml` 的 `refs.SILICONFLOW_API_KEY`；本机 `C:\Users\97066\.dsh-siliconflow.key` |
+| 配置补丁 | `~/.dsh/profiles/web/cordis.patch.yml` |
+| 内存占用 | 约 380–430MB |
+
+常用命令：
+
+```bash
+sudo systemctl status dsh
+sudo systemctl restart dsh
+sudo journalctl -u dsh -n 20 --no-pager | grep 'dsh web:'
+```
+
+本机访问（SSH 隧道）：
+
+```powershell
+ssh -i C:\Users\97066\.ssh\lhins-5yr06emm.pem -L 3080:127.0.0.1:3080 ubuntu@49.233.176.207
+```
+
+保持隧道后，打开日志中带 `?token=` 的地址。服务每次重启 token 会变化，需重新获取。
