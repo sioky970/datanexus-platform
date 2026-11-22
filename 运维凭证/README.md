@@ -41,7 +41,7 @@ ssh -i lhins-ex4xbjqa.pem ubuntu@82.156.147.251
 | 配置 | 2 核 2G / 50G SSD |
 | 登录用户 | `ubuntu` |
 | 密钥对 | `datanexus_bj2_20261123`（`lhkp-dp868yby`） |
-| 用途 | 当前空载，未部署业务（用途待确认） |
+| 用途 | **Ubuntu 客户端测试机** |
 | 备份时间 | 2026-11-23 |
 
 登录：
