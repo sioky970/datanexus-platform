@@ -59,24 +59,36 @@ interface Particle {
  */
 const THEMES = {
   night: {
-    bg: ["#05070f", "#070a16", "#0a0718"] as const,
-    nebula: [0.2, 0.07] as const,
-    vignette: "rgba(2,4,10,0.72)",
-    milky: 0.055,
+    bg: ["#04060d", "#070b18", "#0a0718"] as const,
+    nebula: [0.22, 0.075] as const,
+    vignette: "rgba(2,4,10,0.74)",
+    milky: 0.06,
     dustBase: 0.16,
-    palette: ["#ffffff", "#ffffff", "#e8ecff", "#c7d2fe", "#a5b4fc", "#8fd8ff"],
+    /** 品牌补光：左下玫瑰（谋势粉）/ 右上靛蓝，给深空一层打光 */
+    accentRose: 0.085,
+    accentViolet: 0.095,
+    /** 颗粒强度：消除大色块渐变的分层带 */
+    grain: 0.06,
+    palette: ["#ffffff", "#ffffff", "#eef2ff", "#c7d2fe", "#a5b4fc", "#8fd8ff", "#ffd9ec"],
   },
   dusk: {
-    bg: ["#1d2d4b", "#16233d", "#0c1424"] as const,
-    nebula: [0.26, 0.1] as const,
+    bg: ["#1f3050", "#16233d", "#0c1424"] as const,
+    nebula: [0.28, 0.11] as const,
     vignette: "rgba(7,13,26,0.64)",
-    milky: 0.1,
+    milky: 0.11,
     dustBase: 0.2,
-    palette: ["#ffffff", "#ffffff", "#ffffff", "#e2eaff", "#c3d4ff", "#cfc6ff"],
+    accentRose: 0.1,
+    accentViolet: 0.11,
+    grain: 0.05,
+    palette: ["#ffffff", "#ffffff", "#ffffff", "#e2eaff", "#c3d4ff", "#cfc6ff", "#ffd9ec"],
   },
 };
 
-const COUNTS = { dust: 262, star: 168, bright: 22 };
+const COUNTS = { dust: 300, star: 190, bright: 26 };
+
+/** 玫瑰色（谋势）与靛蓝色（引流）的 rgb 分量，供品牌补光使用 */
+const ACCENT_ROSE = "244,114,182";
+const ACCENT_VIOLET = "129,120,255";
 
 export default function StarField({ isDark, domains, dim = 1 }: StarFieldProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -176,6 +188,22 @@ export default function StarField({ isDark, domains, dim = 1 }: StarFieldProps) 
       c.fillStyle = bg;
       c.fillRect(0, 0, w, h);
 
+      // ── 品牌补光：左下玫瑰 / 右上靛蓝 ──
+      // 只是极淡的一层「打光」，让画布不像一块均匀渐变；
+      // 玫瑰色同时把谋势星域和品牌粉串起来。
+      const maxDim = Math.max(w, h);
+      const softBloom = (x: number, y: number, radius: number, rgb: string, alpha: number) => {
+        if (alpha <= 0) return;
+        const g = c.createRadialGradient(x, y, 0, x, y, radius);
+        g.addColorStop(0, `rgba(${rgb},${alpha})`);
+        g.addColorStop(0.45, `rgba(${rgb},${alpha * 0.38})`);
+        g.addColorStop(1, `rgba(${rgb},0)`);
+        c.fillStyle = g;
+        c.fillRect(0, 0, w, h);
+      };
+      softBloom(w * 0.13, h * 0.88, maxDim * 0.78, ACCENT_ROSE, theme.accentRose);
+      softBloom(w * 0.9, h * 0.1, maxDim * 0.86, ACCENT_VIOLET, theme.accentViolet);
+
       // ── 银河带：斜向弥散，是「星图」而不是「撒点」的关键 ──
       c.save();
       c.translate(w / 2, h / 2);
@@ -203,7 +231,21 @@ export default function StarField({ isDark, domains, dim = 1 }: StarFieldProps) 
       }
       c.restore();
 
-      // ── 星云：每个星域 3 个偏移光团，避免四个正圆 ──
+      // ── 第二条淡银河：与主带交叉，制造「深空不止一层」的纵深 ──
+      c.save();
+      c.translate(w * 0.58, h * 0.44);
+      c.rotate((38 * Math.PI) / 180);
+      const g2 = c.createLinearGradient(0, -bandH * 0.34, 0, bandH * 0.34);
+      g2.addColorStop(0, "rgba(180,200,255,0)");
+      g2.addColorStop(0.5, `rgba(210,220,255,${theme.milky * 0.42})`);
+      g2.addColorStop(1, "rgba(180,200,255,0)");
+      c.fillStyle = g2;
+      c.beginPath();
+      c.ellipse(0, 0, bandW * 0.66, bandH * 0.34, 0, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+
+      // ── 星云：每个星域 4 个偏移光团，避免四个正圆 ──
       for (const d of domainsRef.current) {
         const cx = d.x * w;
         const cy = d.y * h;
@@ -212,6 +254,7 @@ export default function StarField({ isDark, domains, dim = 1 }: StarFieldProps) 
           [0, 0, 1, 1],
           [-radius * 0.34, radius * 0.2, 0.72, 0.55],
           [radius * 0.28, -radius * 0.26, 0.6, 0.45],
+          [radius * 0.12, radius * 0.36, 0.46, 0.34],
         ];
         for (const [ox, oy, rs, as] of blooms) {
           const g = c.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, radius * rs);
@@ -222,6 +265,9 @@ export default function StarField({ isDark, domains, dim = 1 }: StarFieldProps) 
           c.fillRect(0, 0, w, h);
         }
       }
+
+      // ── 中央枢纽微光：引流是动线中心，给一点「引力井」的亮 ──
+      softBloom(w * 0.5, h * 0.55, maxDim * 0.46, "167,161,255", 0.06);
 
       // ── 暗角：让四角沉下去，中心更像深空 ──
       const v = c.createRadialGradient(
@@ -236,6 +282,18 @@ export default function StarField({ isDark, domains, dim = 1 }: StarFieldProps) 
       v.addColorStop(1, theme.vignette);
       c.fillStyle = v;
       c.fillRect(0, 0, w, h);
+
+      // ── 颗粒：极淡的单色噪点，消除深空渐变的分层带，并带来一点胶片质感 ──
+      const tile = noiseTile();
+      const pattern = tile ? c.createPattern(tile, "repeat") : null;
+      if (pattern) {
+        c.globalCompositeOperation = "overlay";
+        c.globalAlpha = theme.grain;
+        c.fillStyle = pattern;
+        c.fillRect(0, 0, w, h);
+        c.globalAlpha = 1;
+        c.globalCompositeOperation = "source-over";
+      }
 
       staticLayer = layer;
     };
@@ -351,21 +409,30 @@ export default function StarField({ isDark, domains, dim = 1 }: StarFieldProps) 
           if (meteor.life <= 0) {
             meteor = null;
           } else {
-            const tail = 84;
+            const tail = 104;
             const g = ctx.createLinearGradient(
               meteor.x,
               meteor.y,
               meteor.x - tail,
               meteor.y - tail * 0.42,
             );
-            g.addColorStop(0, `rgba(232,238,255,${0.6 * meteor.life * dimSmooth})`);
+            g.addColorStop(0, `rgba(255,236,246,${0.72 * meteor.life * dimSmooth})`);
+            g.addColorStop(0.35, `rgba(232,238,255,${0.42 * meteor.life * dimSmooth})`);
             g.addColorStop(1, "rgba(232,238,255,0)");
             ctx.strokeStyle = g;
-            ctx.lineWidth = 1.4;
+            ctx.lineWidth = 1.5;
+            ctx.lineCap = "round";
             ctx.beginPath();
             ctx.moveTo(meteor.x, meteor.y);
             ctx.lineTo(meteor.x - tail, meteor.y - tail * 0.42);
             ctx.stroke();
+            // 头部一点亮核，让流星不是一条「划线」
+            ctx.globalAlpha = 0.5 * meteor.life * dimSmooth;
+            ctx.fillStyle = "#fff6fb";
+            ctx.beginPath();
+            ctx.arc(meteor.x, meteor.y, 1.6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
           }
         }
       }
@@ -496,4 +563,33 @@ function hexAlpha(hex: string, alpha: number): string {
   if (!m) return hex;
   const n = parseInt(m[1], 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+}
+
+/* ── 128px 噪声图块（模块级缓存）──
+   只在 resize 时用一次：铺进静态层做 overlay，成本可以忽略。
+   用中灰随机值，overlay 后只加细微颗粒、不改变整体明度。 */
+let noiseTileCache: HTMLCanvasElement | null | undefined;
+
+function noiseTile(): HTMLCanvasElement | null {
+  if (noiseTileCache !== undefined) return noiseTileCache;
+  if (typeof document === "undefined") return (noiseTileCache = null);
+
+  const SIZE = 128;
+  const tile = document.createElement("canvas");
+  tile.width = SIZE;
+  tile.height = SIZE;
+  const c = tile.getContext("2d");
+  if (!c) return (noiseTileCache = null);
+
+  const img = c.createImageData(SIZE, SIZE);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = (Math.random() * 255) | 0;
+    img.data[i] = v;
+    img.data[i + 1] = v;
+    img.data[i + 2] = v;
+    img.data[i + 3] = 255;
+  }
+  c.putImageData(img, 0, 0);
+  noiseTileCache = tile;
+  return tile;
 }

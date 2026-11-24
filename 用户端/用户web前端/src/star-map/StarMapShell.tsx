@@ -131,10 +131,10 @@ export default function StarMapShell({
         <span className={`h-5 w-px ${dark ? "bg-white/10" : "bg-slate-200"}`} />
 
         {/* 面包屑：星图 / 阶段 / 页面 */}
-        <div className="flex min-w-0 items-center gap-1.5 text-xs">
+        <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs">
           <button
             onClick={onGoMap}
-            className={`flex items-center gap-1 rounded-md px-1.5 py-1 transition-colors ${
+            className={`flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 transition-colors ${
               dark ? "text-slate-400 hover:bg-white/5 hover:text-white" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
             }`}
           >

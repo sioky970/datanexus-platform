@@ -191,9 +191,13 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
   if (narrow) {
     return (
       <div className="sm-scroll absolute inset-0 overflow-y-auto" style={{ background: canvasBg }}>
-        <div className="mx-auto w-full max-w-[560px] px-4 pb-24 pt-20">
+        <div
+          className={`sm-aurora pointer-events-none absolute inset-0 ${isDark ? "" : "sm-aurora--dusk"}`}
+          aria-hidden="true"
+        />
+        <div className="relative mx-auto w-full max-w-[560px] px-4 pb-24 pt-20">
           <p className="text-xs uppercase tracking-[0.28em] text-slate-500">Constellation</p>
-          <h1 className="mt-2 text-2xl font-bold text-white">经营星图</h1>
+          <h1 className="sm-title mt-2 text-2xl font-bold">经营星图</h1>
           <p className="mt-1 text-sm text-slate-400">探路 → 引流 → 转化 → 复盘</p>
           <div className="mt-8 space-y-3">
             {domains.map((d) => (
@@ -234,6 +238,18 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
       style={{ background: canvasBg }}
     >
       <StarField isDark={isDark} domains={domains} dim={focused ? 0.5 : 1} />
+
+      {/* 深空色阶：Canvas 之上的品牌补光（左下玫瑰 / 右上靛蓝），聚焦时同步减弱 */}
+      <div
+        className={`sm-aurora pointer-events-none absolute inset-0 ${isDark ? "" : "sm-aurora--dusk"}`}
+        aria-hidden="true"
+        style={{ opacity: focused ? 0.42 : 0.92 }}
+      />
+      {/* 上下暗场：让标题与底部动线始终压在稳定的深色上 */}
+      <div
+        className={`sm-horizon pointer-events-none absolute inset-0 ${isDark ? "" : "sm-horizon--dusk"}`}
+        aria-hidden="true"
+      />
 
       {/* 星图正文层：聚焦时整体推近 */}
       <div
@@ -360,7 +376,13 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
               >
                 <span
                   className="sm-pulse-glow pointer-events-none absolute rounded-full blur-2xl"
-                  style={{ width: 132, height: 132, background: d.glow, opacity: 0.5 }}
+                  style={{
+                    width: 132,
+                    height: 132,
+                    background: d.glow,
+                    opacity: hovered || isFocused ? 0.74 : 0.5,
+                    transition: "opacity 420ms",
+                  }}
                 />
                 <span
                   className="pointer-events-none absolute rounded-full blur-md"
@@ -401,7 +423,7 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
                     >
                       {d.index}
                     </span>
-                    <span className="text-[16px] font-semibold tracking-[0.14em] text-white">
+                    <span className="sm-label-shadow text-[16px] font-semibold tracking-[0.14em] text-white">
                       {d.label}
                     </span>
                   </span>
@@ -467,6 +489,17 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
               }}
             >
               <span
+                className="sm-planet-halo pointer-events-none absolute left-1/2 top-[4.5px] rounded-full"
+                aria-hidden="true"
+                style={{
+                  width: 34,
+                  height: 34,
+                  marginLeft: -17,
+                  marginTop: -17,
+                  background: `radial-gradient(circle, ${p.domain.glow} 0%, transparent 68%)`,
+                }}
+              />
+              <span
                 className="relative flex h-[9px] w-[9px] items-center justify-center rounded-full transition-transform duration-300 group-hover:scale-[1.7] group-focus-visible:scale-[1.7]"
                 style={{
                   background: p.domain.color,
@@ -491,7 +524,7 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
                   }}
                 />
               </span>
-              <span className="mt-[7px] whitespace-nowrap text-[11.5px] font-medium tracking-[0.02em] text-slate-300 transition-colors duration-200 group-hover:text-white">
+              <span className="sm-label-shadow mt-[7px] whitespace-nowrap text-[11.5px] font-medium tracking-[0.02em] text-slate-300 transition-colors duration-200 group-hover:text-white">
                 {p.page.label}
               </span>
             </button>
@@ -511,7 +544,7 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
         <p className="font-mono text-[10px] uppercase tracking-[0.34em] text-slate-500">
           Constellation Map
         </p>
-        <h1 className="mt-1.5 text-[22px] font-bold tracking-wide text-white">经营星图</h1>
+        <h1 className="sm-title mt-1.5 text-[22px] font-bold tracking-wide">经营星图</h1>
         <p className="mt-1 text-[11.5px] text-slate-400">
           点击恒星进入阶段 · 点击行星直达页面 · ⌘K 搜索
         </p>
