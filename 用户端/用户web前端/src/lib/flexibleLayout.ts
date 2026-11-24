@@ -9,17 +9,11 @@
  */
 
 import type { Block, KpiItem } from "@/components/AIReportBlocks";
+import type { ChartPayload } from "@/lib/chart-contract";
 
 // ---- AI 报告输出结构（executeAnalysis 完成后持久化到 page_layouts）----
-export interface ChartPayload {
-  key: string;
-  title: string;
-  type: "line" | "bar" | "area";
-  data: Array<Record<string, any>>;
-  series: Array<{ key: string; name: string }>;
-  xKey: string;
-  span: number;
-}
+// 图表数据结构统一由 @/lib/chart-contract 定义（含饼图与示例数据兜底）
+export type { ChartPayload };
 
 export interface AIOutput {
   markdown?: string;

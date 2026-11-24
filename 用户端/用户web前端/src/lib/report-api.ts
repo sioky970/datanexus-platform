@@ -149,10 +149,13 @@ export async function fetchLatestReport(
  */
 export async function fetchAllLatestReports(
   shopId: string,
+  /** force=true 时追加时间戳，绕过浏览器 / 代理 HTTP 缓存（自动同步轮询使用） */
+  force = false,
 ): Promise<Record<string, LatestReport>> {
   try {
+    const bust = force ? `&_t=${Date.now()}` : "";
     const data = await apiJSON<Record<string, LatestReport>>(
-      `/api/analysis/entries/latest-all?shopId=${encodeURIComponent(shopId)}`,
+      `/api/analysis/entries/latest-all?shopId=${encodeURIComponent(shopId)}${bust}`,
     );
     return data ?? {};
   } catch {

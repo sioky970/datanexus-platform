@@ -1,3 +1,4 @@
+import { withApiPrefix } from "./build-env";
 /**
  * 邀请注册 API 封装
  *
@@ -54,7 +55,7 @@ async function parse(response: Response): Promise<any> {
 
 /** 拉取已发布的法律文件 */
 export async function getInviteAgreements(): Promise<LegalDocument[]> {
-  const res = await fetch("/api/invite/agreements", {
+  const res = await fetch(withApiPrefix("/api/invite/agreements"), {
     headers: { "Content-Type": "application/json" },
   });
   const data = await parse(res);
@@ -63,7 +64,7 @@ export async function getInviteAgreements(): Promise<LegalDocument[]> {
 
 /** 校验邀请链接有效性 */
 export async function getInviteInfo(token: string): Promise<InviteInfo> {
-  const res = await fetch(`/api/invite/${encodeURIComponent(token)}`, {
+  const res = await fetch(withApiPrefix(`/api/invite/${encodeURIComponent(token)}`), {
     headers: { "Content-Type": "application/json" },
   });
   return await parse(res);
@@ -73,7 +74,7 @@ export async function getInviteInfo(token: string): Promise<InviteInfo> {
 export async function submitInviteRegister(
   payload: RegisterPayload
 ): Promise<{ success: boolean; user: string }> {
-  const res = await fetch("/api/invite/register", {
+  const res = await fetch(withApiPrefix("/api/invite/register"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

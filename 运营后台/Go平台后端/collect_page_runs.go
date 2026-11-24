@@ -15,15 +15,18 @@
 //   ④ 触发门控：flow_daily 入库时若当日仍存在待补页，暂不构建行业榜单快照、
 //      不触发数据准备编排，待补采完成后（完整提交）再触发，避免用残缺数据
 //      生成报告、补采完成后又重复重建（浪费 AI 额度）。
-// 中断自愈：运行超时（>2h 仍 running）或以 failed 结束时，把「流程组期望但从未
-// 上报结果」的页面补记为台账失败行，使中断运行也能进入补采候选。
+// 中断自愈：运行心跳超时（超过 collectRunHeartbeatWindow 无任何页面上报仍 running）
+// 或以 failed 结束时，把「流程组期望但从未上报结果」的页面补记为台账失败行，
+// 使中断运行也能进入补采候选。
 // =====================================================================
 
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -35,8 +38,17 @@ import (
 //（可在 retry-pending 接口用 maxAttempts 参数覆盖）。
 const collectPageRetryMaxAttempts = 3
 
-// collectRunStaleAfter 运行中断判定阈值：running 状态超过该时长视为中断。
-const collectRunStaleAfter = 2 * time.Hour
+// collectRunHeartbeatWindow 采集 run「活跃」心跳窗口：重复触发闸门拦截与残留收口
+// 共用同一口径。客户端每上报一个页面结果都会刷新 collect_flow_runs.updated_at，
+// 超过该窗口无任何上报即视为中断（客户端崩溃/退出且未调用 /finish）。
+const collectRunHeartbeatWindow = 30 * time.Minute
+
+// collectRunReapScanInterval 残留 run 巡检扫描间隔。
+const collectRunReapScanInterval = time.Minute
+
+// collectRunReapAfter 收口阈值：比闸门窗口提前一个扫描周期，保证闸门放行时残留
+// run 一定已被置为 failed，不会出现「闸门已放行但记录仍是 running」的不一致。
+const collectRunReapAfter = collectRunHeartbeatWindow - collectRunReapScanInterval
 
 // isLedgerPage 判断页面是否应计入页级台账（即是否属于「昨日流程组页面」）。
 // 快照类附加页与昨日流程组页面的补采无关，不入台账（失败也不阻断补采门控）：
@@ -166,32 +178,105 @@ func (a *app) backfillMissingPagesForRun(runID string) {
 	}
 }
 
-// reapStaleCollectRuns 把超时未完成的运行判定中断：补记缺失页台账并标记 failed。
+// startCollectRunReaper 后台定时收口残留 running run（每分钟扫描一次）。
+// 与采集闸门共用 collectRunHeartbeatWindow 口径，不再依赖客户端调用 retry-pending
+// 才惰性执行——客户端崩溃后即使再不发起任何请求，残留记录也会被主动收口。
+func (a *app) startCollectRunReaper(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(collectRunReapScanInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				a.reapStaleCollectRuns()
+			}
+		}
+	}()
+}
+
+// reapStaleCollectRuns 把「updated_at 超过收口阈值仍 running」的运行判定中断：
+// 先补记缺失页台账（进入补采候选），再置 failed 并按最后一次页面上报写可读原因。
 func (a *app) reapStaleCollectRuns() {
-	cutoff := time.Now().UTC().Add(-collectRunStaleAfter)
-	rows, err := a.db.Query(`SELECT id FROM collect_flow_runs
-		WHERE status = 'running' AND started_at < ?`, cutoff)
+	cutoff := time.Now().UTC().Add(-collectRunReapAfter)
+	rows, err := a.db.Query(`SELECT id, COALESCE(pages_result_json, ''),
+		TIMESTAMPDIFF(MINUTE, updated_at, UTC_TIMESTAMP())
+		FROM collect_flow_runs
+		WHERE status = 'running' AND updated_at < ?`, cutoff)
 	if err != nil {
+		log.Printf("[collect_page_runs] 残留 run 巡检查询失败: %v", err)
 		return
 	}
-	var ids []string
+	type staleRun struct {
+		id       string
+		pages    string
+		idleMins int
+	}
+	var list []staleRun
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err == nil {
-			ids = append(ids, id)
+		var s staleRun
+		if err := rows.Scan(&s.id, &s.pages, &s.idleMins); err == nil {
+			list = append(list, s)
 		}
 	}
 	rows.Close()
-	for _, id := range ids {
-		a.backfillMissingPagesForRun(id)
-		if _, err := a.db.Exec(`UPDATE collect_flow_runs
-			SET status = 'failed', error_message = 'RUN_TIMEOUT:运行超时未完成，判定中断', finished_at = NOW(), updated_at = NOW()
-			WHERE id = ? AND status = 'running'`, id); err != nil {
-			log.Printf("[collect_page_runs] 中断运行标记失败 run=%s: %v", id, err)
-		} else {
-			log.Printf("[collect_page_runs] 运行超时判定中断 run=%s", id)
+	for _, s := range list {
+		reason := collectRunCloseReason(s.pages, s.idleMins)
+		a.backfillMissingPagesForRun(s.id)
+		now := time.Now().UTC()
+		res, err := a.db.Exec(`UPDATE collect_flow_runs
+			SET status = 'failed', error_message = ?, finished_at = ?, updated_at = ?
+			WHERE id = ? AND status = 'running'`, reason, now, now, s.id)
+		if err != nil {
+			log.Printf("[collect_page_runs] 残留 run 收口失败 run=%s: %v", s.id, err)
+			continue
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			// 已被 /finish 正常收尾或并发收口，无需处理
+			continue
+		}
+		log.Printf("[collect_page_runs] 残留 run 收口 run=%s 静默=%d分钟 依据=%s", s.id, s.idleMins, reason)
+	}
+}
+
+// collectRunCloseReason 依据最后一次页面上报生成收口原因，便于用户与运维定位。
+// 最后一次上报即为失败页 → COLLECT_ABORTED（可指出具体页与错误）；
+// 无任何页面上报 / 最后一次为成功 → RUN_TIMEOUT（纯静默）。
+func collectRunCloseReason(pagesJSON string, idleMins int) string {
+	last := lastReportedPage(pagesJSON)
+	if last == nil {
+		return fmt.Sprintf("RUN_TIMEOUT:运行中 %d 分钟无任何页面上报，判定中断", idleMins)
+	}
+	seq := int(numOrZero(last["seq"]))
+	status := strings.TrimSpace(strOrEmpty(last["status"]))
+	if status == "failed" {
+		errText := truncateRunes(strings.TrimSpace(strOrEmpty(last["error"])), 160)
+		if errText == "" {
+			errText = "未返回错误详情"
+		}
+		return fmt.Sprintf("COLLECT_ABORTED:第 %d 页采集失败（%s）后客户端静默 %d 分钟无上报，判定中断", seq, errText, idleMins)
+	}
+	return fmt.Sprintf("RUN_TIMEOUT:最后一次页面上报（第 %d 页 %s）后静默 %d 分钟无上报，判定中断", seq, status, idleMins)
+}
+
+// lastReportedPage 取 pages_result_json 中 seq 最大的一条（即最后一次页面上报）。
+func lastReportedPage(pagesJSON string) map[string]interface{} {
+	if strings.TrimSpace(pagesJSON) == "" {
+		return nil
+	}
+	var list []map[string]interface{}
+	if err := json.Unmarshal([]byte(pagesJSON), &list); err != nil || len(list) == 0 {
+		return nil
+	}
+	best := list[0]
+	bestSeq := numOrZero(best["seq"])
+	for _, it := range list[1:] {
+		if s := numOrZero(it["seq"]); s >= bestSeq {
+			best, bestSeq = it, s
 		}
 	}
+	return best
 }
 
 // findCollectFlowByCode 按 flow_code 查找流程组（已发布版本优先，其次任意状态最新版本）。

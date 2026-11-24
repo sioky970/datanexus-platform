@@ -1,0 +1,82 @@
+/* 启动页：整页平铺主题底色，避免与原生窗口底色切换时闪白 */
+.launch {
+  min-height: 100vh;
+  padding: 0 64rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--dn-bg);
+  background-image: radial-gradient(120% 70% at 50% 0%, var(--dn-brand-soft) 0%, rgba(0, 0, 0, 0) 62%);
+}
+
+.launch__body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.launch__logo {
+  display: block;
+  width: 200rpx;
+  height: 130rpx;
+}
+
+.launch__rule {
+  width: 64rpx;
+  height: 2rpx;
+  margin-top: 36rpx;
+  background-color: var(--dn-line-strong);
+}
+
+.launch__status {
+  margin-top: 28rpx;
+  font-size: 25rpx;
+  letter-spacing: 1rpx;
+  color: var(--dn-muted);
+}
+
+.launch__error {
+  width: 100%;
+  margin-top: 48rpx;
+}
+
+.launch__retry {
+  margin-top: 24rpx;
+}
+
+/* 退出登录后的一键登录入口 */
+.launch__login {
+  width: 100%;
+  margin-top: 48rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.launch__login-tip {
+  margin-bottom: 24rpx;
+  font-size: 24rpx;
+  color: var(--dn-muted);
+}
+
+.launch__foot {
+  position: fixed;
+  bottom: calc(48rpx + env(safe-area-inset-bottom));
+  font-size: 22rpx;
+  letter-spacing: 2rpx;
+  color: var(--dn-faint);
+}
+
+/* 深色模式：底色/文字经 CSS 变量自动切换，这里补足徽章与光晕——
+   深红徽章直接贴暗底会发闷，微提亮并叠一层品牌暖光保持分离度 */
+@media (prefers-color-scheme: dark) {
+  .launch {
+    background-image: radial-gradient(120% 70% at 50% 0%, rgba(224, 83, 92, 0.16) 0%, rgba(0, 0, 0, 0) 62%),
+      radial-gradient(90% 46% at 50% 40%, rgba(224, 83, 92, 0.1) 0%, rgba(0, 0, 0, 0) 70%);
+  }
+
+  .launch__logo {
+    filter: brightness(1.18) saturate(1.05) drop-shadow(0 6rpx 30rpx rgba(224, 83, 92, 0.24));
+  }
+}

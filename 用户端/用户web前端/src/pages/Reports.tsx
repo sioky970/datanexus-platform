@@ -7,14 +7,12 @@ import {
   Sparkles, Target, ShieldAlert, Lightbulb, AlertCircle,
   Download, Copy, Clock, Users,
 } from "lucide-react";
-import {
-  LineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip,
-  ResponsiveContainer, CartesianGrid, Legend,
-} from "recharts";
 import { apiJSON } from "@/lib/api-fetch";
 import { ANALYSIS_DATA_CHANGED_EVENT, ANALYSIS_REANALYZE_DONE_EVENT } from "@/hooks/useOperationData";
 import PageLoading from "@/components/PageLoading";
-import { sanitizeReportMarkdown } from "@/components/AnalysisPanel";
+import { ChartCard, isPlaceholderValue, sanitizeReportMarkdown } from "@/components/AnalysisPanel";
+import { ReportTableBlock } from "@/components/ReportTableBlock";
+import type { ChartPayload } from "@/lib/chart-contract";
 import {
   executeAnalysis,
   fetchReportDetail,
@@ -37,7 +35,6 @@ import type {
   DataEvidence,
   ActionRecommendation,
 } from "@/types/report";
-import { DataHint } from "@/components/DataHint";
 
 // ──────────────────────────────────────────────────────────────
 // 维度配置
@@ -122,70 +119,9 @@ export const DIMENSIONS: DimItem[] = [
 ];
 
 // ──────────────────────────────────────────────────────────────
-// 图表渲染
+// 图表渲染：统一使用 @/components/ChartCard（含 pie / line / bar / area 与示例数据兜底）
 // ──────────────────────────────────────────────────────────────
-interface ChartPayload {
-  key: string;
-  title: string;
-  type: "line" | "bar" | "area";
-  data: Array<Record<string, any>>;
-  series: Array<{ key: string; name: string }>;
-  xKey: string;
-  span: number;
-}
 
-const CHART_COLORS = ["#6366f1", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6"];
-
-const ChartCard = ({ chart }: { chart: ChartPayload }) => {
-  const colSpan = chart.span === 6 ? "lg:col-span-6" : "lg:col-span-12";
-  return (
-    <DataHint className={colSpan}>
-    <div className={`rounded-2xl border border-border bg-card p-4 ${colSpan}`}>
-      <h4 className="text-xs font-bold text-foreground mb-3">{chart.title}</h4>
-      <ResponsiveContainer width="100%" height={220}>
-        {chart.type === "bar" ? (
-          <BarChart data={chart.data} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-            <XAxis dataKey={chart.xKey} tick={{ fontSize: 10.5, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-            <YAxis tick={{ fontSize: 10.5, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-            <Tooltip
-              contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px", fontSize: 12.5 }}
-              labelStyle={{ color: "var(--muted-foreground)" }}
-            />
-            <Legend wrapperStyle={{ fontSize: 11.5 }} />
-            {chart.series.map((s, i) => (
-              <Bar key={s.key} dataKey={s.key} name={s.name} fill={CHART_COLORS[i % CHART_COLORS.length]} radius={[3, 3, 0, 0]} />
-            ))}
-          </BarChart>
-        ) : (
-          <LineChart data={chart.data} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-            <XAxis dataKey={chart.xKey} tick={{ fontSize: 10.5, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-            <YAxis tick={{ fontSize: 10.5, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-            <Tooltip
-              contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px", fontSize: 12.5 }}
-              labelStyle={{ color: "var(--muted-foreground)" }}
-            />
-            <Legend wrapperStyle={{ fontSize: 11.5 }} />
-            {chart.series.map((s, i) => (
-              <Line
-                key={s.key}
-                type="monotone"
-                dataKey={s.key}
-                name={s.name}
-                stroke={CHART_COLORS[i % CHART_COLORS.length]}
-                strokeWidth={2}
-                dot={{ r: 2, fill: CHART_COLORS[i % CHART_COLORS.length] }}
-                activeDot={{ r: 4 }}
-              />
-            ))}
-          </LineChart>
-        )}
-      </ResponsiveContainer>
-    </div>
-    </DataHint>
-  );
-};
 
 const extractChartPayloads = (outputJson: Record<string, unknown> | undefined | null): ChartPayload[] => {
   if (!outputJson) return [];
@@ -223,6 +159,8 @@ const renderInline = (text: string): React.ReactNode => {
 const renderMarkdown = (text: string): React.ReactNode[] => {
   const lines = sanitizeReportMarkdown(text).split("\n");
   const nodes: React.ReactNode[] = [];
+  // 记录最近的标题，作为紧随其后数据表的图表标题
+  let lastHeading = "";
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
@@ -251,30 +189,11 @@ const renderMarkdown = (text: string): React.ReactNode[] => {
         tableRows.push(cells);
         i++;
       }
-      const filtered = tableRows.filter(r => !r.every(c => /^[-:]+$/.test(c)));
+      // 丢弃分隔行（拆分后末尾常带一个空单元格，故允许空串）与全空行
+      const filtered = tableRows.filter(r => !r.every(c => /^[-:—–]*$/.test(c)));
+      // 数据表 → 图表（折线 / 柱状 / 饼图）；纯文字表格仍按表格渲染
       nodes.push(
-        <DataHint key={`t${i}`}>
-        <div key={`t${i}`} className="overflow-x-auto my-3 rounded-lg border border-border/60">
-          <table className="w-full text-[12.5px] border-collapse">
-            <thead>
-              <tr className="bg-muted/50 border-b border-border">
-                {filtered[0]?.map((h, hi) => (
-                  <th key={hi} className="text-left py-2 px-3 font-semibold text-foreground">{renderInline(h)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.slice(1).map((row, ri) => (
-                <tr key={ri} className="border-b border-border/30 hover:bg-muted/20 transition-colors">
-                  {row.map((cell, ci) => (
-                    <td key={ci} className="py-2 px-3 text-foreground/85">{renderInline(cell)}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        </DataHint>
+        <ReportTableBlock key={`t${i}`} rows={filtered} title={lastHeading} keySeed={`rp-${i}`} />
       );
       continue;
     }
@@ -318,16 +237,19 @@ const renderMarkdown = (text: string): React.ReactNode[] => {
     }
     // 三级标题
     if (line.startsWith("### ")) {
+      lastHeading = line.slice(4).trim();
       nodes.push(<h4 key={i} className="text-[15px] font-bold text-foreground mt-4 mb-1.5 flex items-center gap-1.5"><span className="w-1 h-3.5 rounded-full bg-primary/50" />{line.slice(4)}</h4>);
       i++; continue;
     }
     // 二级标题
     if (line.startsWith("## ")) {
+      lastHeading = line.slice(3).trim();
       nodes.push(<h3 key={i} className="text-sm font-bold text-foreground mt-5 mb-2.5 flex items-center gap-2 pb-1.5 border-b border-border/50"><span className="w-1.5 h-4 rounded-sm bg-primary" />{line.slice(3)}</h3>);
       i++; continue;
     }
     // 一级标题
     if (line.startsWith("# ")) {
+      lastHeading = line.slice(2).trim();
       nodes.push(<h2 key={i} className="text-base font-bold text-foreground mt-5 mb-3">{line.slice(2)}</h2>);
       i++; continue;
     }
@@ -796,12 +718,18 @@ const DimensionPanel = ({
       text = `# ${r.report_meta.report_title || dimension.label}\n\n`;
       if (r.overview_cards?.length) {
         text += "## 概览\n";
-        r.overview_cards.forEach(c => { text += `- ${c.card_title}: ${c.value}${c.unit || ""} ${c.trend_value || ""}\n`; });
+        r.overview_cards.forEach(c => {
+          if (isPlaceholderValue(String(c.value ?? ""))) return; // 占位数据不进入复制内容
+          const trend = isPlaceholderValue(String(c.trend_value ?? "")) ? "" : (c.trend_value || "");
+          text += `- ${c.card_title}: ${c.value}${c.unit || ""} ${trend}\n`;
+        });
         text += "\n";
       }
       r.sections?.forEach(s => {
-        text += `## ${s.title}\n${s.summary || ""}\n\n`;
-        if (s.content_markdown) text += s.content_markdown + "\n\n";
+        const body = sanitizeReportMarkdown(s.content_markdown || "");
+        const summary = sanitizeReportMarkdown(s.summary || "");
+        text += `## ${s.title}\n${summary}\n\n`;
+        if (body) text += body + "\n\n";
       });
       const sm = r.summary_module;
       if (sm.p0_actions?.length || sm.p1_actions?.length || sm.p2_actions?.length) {
@@ -825,10 +753,10 @@ const DimensionPanel = ({
       const r = state.reportDetail;
       text = `# ${r.report_meta.report_title || dimension.label}\n\n`;
       r.sections?.forEach(s => {
-        text += `## ${s.title}\n${s.content_markdown || s.summary || ""}\n\n`;
+        text += `## ${s.title}\n${sanitizeReportMarkdown(s.content_markdown || s.summary || "")}\n\n`;
       });
     } else if (state.markdown) {
-      text = state.markdown;
+      text = sanitizeReportMarkdown(state.markdown);
     }
     if (!text) return;
     const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
@@ -939,7 +867,8 @@ const DimensionPanel = ({
   // ── Success 状态 ──
   const report = reportDetail;
   const sections = report?.sections ?? [];
-  const overviewCards = report?.overview_cards;
+  // 概览卡片同样不展示占位数据（如「—」），值为空的卡片直接不渲染
+  const overviewCards = report?.overview_cards?.filter(c => !isPlaceholderValue(String(c.value ?? "")));
   const summaryModule = report?.summary_module;
   const hasSummary = summaryModule && (summaryModule.p0_actions?.length || summaryModule.p1_actions?.length || summaryModule.p2_actions?.length || summaryModule.global_risk_summary || summaryModule.global_opportunity_summary);
 

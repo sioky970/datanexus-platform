@@ -268,7 +268,7 @@ export default function AnalysisGeneration() {
           <div className="min-w-0 flex-1">
             <div className="text-[15px] font-semibold text-foreground">分析生成</div>
             <div className="text-[11px] text-muted-foreground mt-0.5">
-              数据获取完成后，继续生成分析内容的步骤过程：先补齐数据准备三阶段，再按页面生成各维度分析报告
+              采集与生成相互独立：需要分析内容时在此手动发起，先补齐数据准备三阶段，再按页面生成各维度分析报告
               {shopName ? `　·　当前店铺：${shopName}` : ""}
             </div>
           </div>
@@ -306,7 +306,7 @@ export default function AnalysisGeneration() {
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-semibold text-foreground">数据准备</div>
               <div className="text-[11px] text-muted-foreground truncate">
-                行业数据 · 日报总结 · 总体分析（采集入库后由平台编排，缺失可在此补齐）
+                行业数据 · 日报总结 · 总体分析（不再随采集自动生成，按需在此补齐）
               </div>
             </div>
             {prep && (

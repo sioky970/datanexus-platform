@@ -1,10 +1,12 @@
 package main
 
 import (
-	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -54,6 +56,14 @@ func (s *analysisAsyncStore) add(t *analysisAsyncTask) {
 	defer s.mu.Unlock()
 	s.cleanupLocked(time.Now())
 	s.items[t.RunID] = t
+}
+
+func (s *analysisAsyncStore) setRunning(runID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t, ok := s.items[runID]; ok {
+		t.Status = "running"
+	}
 }
 
 func (s *analysisAsyncStore) setResult(runID string, result *workflowRunDetail) {
@@ -112,8 +122,28 @@ func newAnalysisRunID() string {
 	return "arun_" + hex.EncodeToString(b)
 }
 
-// startBusinessEntryAsync 同步完成校验后异步执行分析，返回 runId。
+// findActiveEntryRun 查询同商户+店铺+入口仍在 running 的 workflow_run（最近 30 分钟内启动）。
+// 以数据库状态为准，多进程 / 重启后依旧有效；超过 30 分钟视为僵死，不再拦截。
+func (a *app) findActiveEntryRun(merchantID, shopID, entryCode string) (string, error) {
+	var runID string
+	err := a.db.QueryRow(`SELECT id FROM workflow_runs
+		WHERE merchant_id = ? AND shop_id = ? AND business_entry_code = ?
+		  AND status = 'running'
+		  AND started_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 MINUTE)
+		ORDER BY started_at DESC LIMIT 1`, merchantID, shopID, entryCode).Scan(&runID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return runID, nil
+}
+
+// startBusinessEntryAsync 同步完成校验后进入统一任务队列，返回 runId。
 // 校验类错误仍以 4xx 同步返回（如无生效套餐 40310/40311、入口禁用、店铺无权限）。
+// ⚠️ 2026-11-10 起所有异步生成统一走 reportGenerationQueue：
+// 与批量作业共享全局 4 / 单用户 2 并发与积压上限，避免客户端并发点击绕开队列。
 func (a *app) startBusinessEntryAsync(user *merchantUser, entry *businessEntryItem, payload fixedAnalysisRequest) (string, string, error) {
 	if entry == nil || entry.Status != "enabled" {
 		return "", "", &aiExecutionError{Status: http.StatusNotFound, Code: 40404, Message: "business entry not found or disabled"}
@@ -129,6 +159,20 @@ func (a *app) startBusinessEntryAsync(user *merchantUser, entry *businessEntryIt
 	}
 	// 采集后置口径：店铺ID不再重复校验，统一归一到用户平台绑定店铺
 	payload.ShopID = a.resolveEffectiveShopID(user, payload.ShopID)
+
+	// 重复触发闸门（2026-11-12）：同一商户+店铺+入口已有 running 的 workflow_run 时直接拒绝。
+	// 以数据库状态为准（不依赖内存锁，多进程 / 重启后依旧有效），与队列内的去重共同兜底，
+	// 拦截前端重复点击与「自动 + 手动」叠加触发。
+	if activeRunID, cerr := a.findActiveEntryRun(user.MerchantID, payload.ShopID, entry.EntryCode); cerr != nil {
+		log.Printf("[analysis_async] 重复入口检查失败：%v", cerr)
+	} else if activeRunID != "" {
+		return "", payload.ShopID, &aiExecutionError{
+			Status:  http.StatusTooManyRequests,
+			Code:    42904,
+			Message: "该入口已有分析任务在执行中，请等待完成后再试（runId=" + activeRunID + "）",
+		}
+	}
+
 	workflowPayload := a.buildWorkflowExecuteFromEntry(entry, payload)
 
 	runID := newAnalysisRunID()
@@ -141,35 +185,47 @@ func (a *app) startBusinessEntryAsync(user *merchantUser, entry *businessEntryIt
 		MerchantID: owner.MerchantID,
 		EntryCode:  entryCode,
 		ShopID:     shopID,
-		Status:     "running",
+		Status:     "queued",
 		CreatedAt:  time.Now(),
 	})
 
-	go func() {
-		defer func() {
-			if rec := recover(); rec != nil {
-				a.analysisRuns.setError(runID, http.StatusInternalServerError, 50001, fmt.Sprintf("分析执行异常: %v", rec))
-			}
-		}()
-		// 独立上下文：不随 HTTP 请求生命周期结束，避免长时间生成被上游超时切断
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
-		defer cancel()
-
-		result, err := a.executeWorkflowRunCtx(ctx, &owner, workflowPayload)
+	task := &reportGenerationTask{
+		ID:              runID,
+		UserID:          owner.ID,
+		MerchantID:      owner.MerchantID,
+		ShopID:          shopID,
+		SectionKey:      "on-demand",
+		SectionLabel:    entry.EntryName,
+		EntryCode:       entryCode,
+		Kind:            reportTaskKindReport,
+		Status:          reportTaskStatusQueued,
+		MaxAttempts:     reportGenReportAttempts,
+		CreatedAt:       time.Now(),
+		runtimeUser:     &owner,
+		workflowPayload: &workflowPayload,
+	}
+	task.onFinish = func(t *reportGenerationTask, result *workflowRunDetail, err error) {
 		if err != nil {
 			status, code := http.StatusInternalServerError, 50001
-			if apiErr, ok := err.(*aiExecutionError); ok {
+			var apiErr *aiExecutionError
+			if errors.As(err, &apiErr) {
 				status, code = apiErr.Status, apiErr.Code
 			}
 			a.analysisRuns.setError(runID, status, code, err.Error())
 			return
 		}
-		// 执行成功后缓存报告，使刷新后仍可恢复
-		if result != nil && result.Status == "succeeded" {
-			a.saveAnalysisReportCache(&owner, shopID, entryCode, result)
-		}
 		a.analysisRuns.setResult(runID, result)
-	}()
+	}
+	if a.reportQueue == nil {
+		a.reportQueue = newReportGenerationQueue(a)
+	}
+	if err := a.reportQueue.enqueue(task); err != nil {
+		a.analysisRuns.setError(runID, http.StatusTooManyRequests, 42902, err.Error())
+		if errors.Is(err, errReportTaskDuplicate) {
+			return "", "", &aiExecutionError{Status: http.StatusTooManyRequests, Code: 42903, Message: "该维度正在生成中，请稍后再试"}
+		}
+		return "", "", &aiExecutionError{Status: http.StatusTooManyRequests, Code: 42902, Message: "分析任务排队已达上限，请稍后再试"}
+	}
 
 	return runID, shopID, nil
 }

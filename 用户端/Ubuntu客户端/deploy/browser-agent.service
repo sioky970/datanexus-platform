@@ -1,0 +1,23 @@
+[Unit]
+Description=BrowserAgent Ubuntu Client
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=browser-agent
+Group=browser-agent
+SupplementaryGroups=docker
+Environment=HOME=/home/browser-agent
+WorkingDirectory=/var/lib/browser-agent
+ExecStart=/opt/browser-agent/bin/browser-agent -config /etc/browser-agent/config.yaml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/browser-agent
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

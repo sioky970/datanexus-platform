@@ -269,6 +269,84 @@ B 组要求（本组只输出上述字段，不得输出其他字段）：
 - adjustmentNote 在有上次计划时逐条列出调整事实，无上次计划时写「当前计划为首个计划」。
 - 不得输出 schema 之外的字段。`
 
+// executionPlanPeriodSchemaPrompt 执行方案「单周期」输出结构说明（2026-11-12）。
+//
+// 背景：原 B 组一次性输出四周期共用的 diagnosis / strategies / kpis / offenseDefense / review，
+// 导致前端切换 日 / 周 / 月 / 季度 时除「目标值 / 达成趋势 / 行动计划」外其余章节内容完全相同。
+// 现改为按周期各调用一次（{{periodName}} / {{periodRule}} 由调用方渲染），
+// 每个周期独立生成该周期的行动计划与保障内容，落库到 periods.<周期> 下。
+const executionPlanPeriodSchemaPrompt = `本次只生成「{{periodName}}」这一个周期的执行内容，禁止输出其它周期的内容。
+本周期口径：{{periodScope}}。
+
+输出 JSON 结构（字段必须齐全，数组不得为空）：
+
+{
+  "summary": "本周期执行主线（不超过 60 字，只写结果，必须体现本周期独有的产出物）",
+  "actionPhases": [
+    {"phase": "本周期阶段名", "phaseEn": "Phase EN", "theme": "阶段主线", "tasks": ["责任角色 MM-DD 动作对象 目标数值 验收口径"]}
+  ],
+  "diagnosis": {
+    "problems": [
+      {"title": "核对事项名称", "level": "高", "execPoint": "责任角色 MM-DD 前完成…，验收口径…"}
+    ],
+    "opportunities": [
+      {"title": "机会名称", "level": "高", "execPoint": "责任角色 MM-DD 前完成…，验收口径…"}
+    ]
+  },
+  "strategies": [
+    {"no": "S1", "title": "策略名", "titleEn": "Strategy EN", "points": [{"text": "责任角色 MM-DD 动作对象 目标数值 验收口径"}]}
+  ],
+  "kpis": [
+    {"name": "指标名", "baseline": "基线数值（无数据写「基线待回填」）", "target": "本周期目标值（带单位或百分比）", "freq": "每日 / 每周 / 每月 / 每季", "owner": "责任角色"}
+  ],
+  "offenseDefense": {
+    "summary": "本周期攻防配比与两个核心数值目标（不超过 80 字）",
+    "offense": [
+      {"target": "SPU / 词层 / 渠道", "metric": "进攻指标", "baseline": "起点值", "goal": "本周期目标值", "gap": "差值", "actions": ["责任角色 MM-DD 动作 数值"], "owner": "责任角色", "deadline": "MM-DD", "budget": "预算口径", "checkPoint": "核对方式与阈值"}
+    ],
+    "defense": [
+      {"target": "SPU / 词层 / 渠道", "metric": "防守指标", "baseline": "起点值", "floor": "不可跌破下限", "trigger": "触发条件", "actions": ["责任角色 MM-DD 动作 数值"], "owner": "责任角色", "deadline": "MM-DD", "checkPoint": "核对方式与阈值"}
+    ],
+    "dailyBoard": [
+      {"metric": "监控指标", "offenseLine": "进攻线", "defenseLine": "防守线", "frequency": "监控频次与时间", "trigger": "跌破后的处置动作"}
+    ],
+    "scoring": [
+      {"period": "每日 / 每周 / 每月 / 每季", "offenseRule": "进攻判定", "defenseRule": "防守判定", "action": "胜负结果对应的预算与动作调整"}
+    ]
+  },
+  "review": [
+    {"cadence": "复盘节奏", "cadenceEn": "Cadence EN", "items": ["核对项"]}
+  ]
+}
+
+本周期数量要求（硬性下限）：
+{{periodRule}}
+
+通用要求：
+- 全部文案必须使用本周期口径（本周期范围见上方「本周期口径」），禁止写其它周期的阶段名（如日周期不得出现「第 1-2 周」「第 1 个月」）；
+- 数值必须是本周期口径：日周期按单日值，周周期按周累计值，月周期按月累计值，季度周期按季度累计值；不同周期的数值不得相同；
+- 每一条 task / 策略要点必须写全「责任角色 + 执行日期（MM-DD 或 MM-DD ~ MM-DD）+ 动作对象 + 目标数值 + 验收口径」，单条 30~70 字；
+- 禁止空话套话（持续优化 / 加强监控 / 视情况调整 / 保持良好 等）；
+- kpis 的 freq 与 review 的 cadence、offenseDefense.scoring 的 period 必须与本周期匹配；
+- 术语统一写作「搜索推广」，禁止出现「京东快车 / 快车」等旧称；
+- 只输出上述字段，不得输出其它字段。`
+
+// executionPlanSupportSchemaPrompt 执行方案支撑信息（回执要求 + 调整说明）输出结构说明。
+// 与四周期内容无关，单独一次调用，避免挤占周期内容输出额度。
+const executionPlanSupportSchemaPrompt = `输出 JSON 结构（只输出 receiptRequirements 与 adjustmentNote 两个字段）：
+
+{
+  "receiptRequirements": [
+    {"title": "回执名称", "dueAt": "YYYY-MM-DD", "metrics": ["指标1", "指标2", "指标3", "指标4", "指标5"]}
+  ],
+  "adjustmentNote": "相对上次计划的调整清单（只写调整事实：从多少改到多少、从哪天开始；没有上次计划时写「当前计划为首个计划」）"
+}
+
+要求：
+- receiptRequirements ≥ 12 条，每条 metrics ≥ 5 项，覆盖 目标达成 / 商品与库存 / 活动承接 / 内容场 / 客服与售后 / 私域运营 / 数据复盘 / 搜索流量 / 会员复购 / 大促预热 等方向；
+- dueAt 必须晚于今天；
+- 除上述两个字段外不得输出任何其它字段。`
+
 // executionPlanChartSchemaPrompt 执行方案 C 组（全章节图表数据）输出结构说明。
 // 在 A / B 组并发生成完成后单独调用，使每个章节都有可直接渲染的图表数据。
 const executionPlanChartSchemaPrompt = `输出 JSON 结构（本组只输出 charts 字段）：

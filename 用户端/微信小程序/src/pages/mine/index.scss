@@ -1,0 +1,92 @@
+.mine {
+  padding-top: 24rpx;
+}
+
+.mine__profile {
+  display: flex;
+  align-items: center;
+  padding: 16rpx 8rpx 40rpx;
+  border-bottom: 1rpx solid var(--dn-line);
+}
+
+.mine__avatar {
+  width: 112rpx;
+  height: 112rpx;
+  padding: 8rpx;
+  border-radius: 28rpx;
+  background-color: var(--dn-surface);
+  border: 1rpx solid var(--dn-line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mine__avatar-img {
+  display: block;
+  width: 96rpx;
+  height: 62rpx;
+}
+
+.mine__profile-body {
+  flex: 1;
+  margin-left: 24rpx;
+}
+
+.mine__profile-name {
+  display: block;
+  font-size: 38rpx;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.mine__profile-merchant {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 25rpx;
+  color: var(--dn-muted);
+}
+
+.mine__group {
+  margin-top: 32rpx;
+}
+
+.mine__group-title {
+  display: block;
+  padding: 0 8rpx 12rpx;
+  font-size: 23rpx;
+  letter-spacing: 2rpx;
+  color: var(--dn-faint);
+}
+
+.mine__action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 104rpx;
+  padding: 0;
+  font-size: 28rpx;
+  line-height: 1.5;
+}
+
+.mine__action + .mine__action {
+  border-top: 1rpx solid var(--dn-line);
+}
+
+.mine__action-arrow-glyph {
+  flex: none;
+  margin-left: 16rpx;
+  width: 24rpx;
+  height: 24rpx;
+}
+
+.mine__action--danger {
+  color: var(--dn-danger);
+}
+
+.mine__version {
+  margin-top: 48rpx;
+  text-align: center;
+  font-size: 22rpx;
+  line-height: 1.9;
+  color: var(--dn-faint);
+}

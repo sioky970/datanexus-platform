@@ -1,0 +1,161 @@
+.viz-page {
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: 24rpx 24rpx 48rpx;
+  background: var(--dn-bg);
+}
+
+.viz-page__head {
+  padding: 8rpx 8rpx 20rpx;
+}
+
+.viz-page__title {
+  display: block;
+  font-size: 36rpx;
+  font-weight: 600;
+  color: var(--dn-text);
+}
+
+.viz-page__sub {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: var(--dn-muted);
+}
+
+.viz-card {
+  margin-bottom: 24rpx;
+  padding: 24rpx 24rpx 16rpx;
+  border: 2rpx solid var(--dn-line);
+  border-radius: 20rpx;
+  background: var(--dn-surface);
+  box-shadow: var(--dn-shadow);
+}
+
+.viz-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
+}
+
+.viz-card__title {
+  flex: 1;
+  min-width: 0;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--dn-text);
+}
+
+.viz-card__unit {
+  margin-left: 12rpx;
+  font-size: 22rpx;
+  color: var(--dn-faint);
+}
+
+.viz-table__scroll {
+  width: 100%;
+}
+
+.viz-table {
+  min-width: 100%;
+}
+
+.viz-table__row {
+  display: flex;
+  border-bottom: 2rpx solid var(--dn-line);
+}
+
+.viz-table__row:last-child {
+  border-bottom: none;
+}
+
+.viz-table__row--head {
+  background: var(--dn-brand-soft);
+}
+
+.viz-table__cell {
+  flex: 0 0 180rpx;
+  min-width: 180rpx;
+  box-sizing: border-box;
+  padding: 16rpx 12rpx;
+  font-size: 24rpx;
+  line-height: 1.4;
+  color: var(--dn-text);
+  word-break: break-all;
+}
+
+.viz-table__cell:first-child {
+  flex-basis: 200rpx;
+  min-width: 200rpx;
+}
+
+.viz-table__cell--head {
+  font-weight: 600;
+  color: var(--dn-muted);
+}
+
+.viz-page__empty {
+  padding: 80rpx 32rpx;
+  border: 2rpx dashed var(--dn-line-strong);
+  border-radius: 20rpx;
+  text-align: center;
+  font-size: 26rpx;
+  line-height: 1.6;
+  color: var(--dn-muted);
+}
+
+.viz-page__loading-text {
+  display: block;
+  margin-bottom: 16rpx;
+  font-size: 24rpx;
+  color: var(--dn-muted);
+  text-align: center;
+}
+
+.viz-skeleton {
+  margin-bottom: 24rpx;
+  padding: 24rpx;
+  border: 2rpx solid var(--dn-line);
+  border-radius: 20rpx;
+  background: var(--dn-surface);
+  animation: viz-skeleton-pulse 1.2s ease-in-out infinite;
+}
+
+.viz-skeleton__title {
+  width: 45%;
+  height: 28rpx;
+  border-radius: 8rpx;
+  background-color: var(--dn-line);
+}
+
+.viz-skeleton__block {
+  margin-top: 20rpx;
+  height: 180rpx;
+  border-radius: 12rpx;
+  background-color: var(--dn-surface-2);
+  border: 1rpx solid var(--dn-line);
+}
+
+.viz-skeleton__block--tall {
+  height: 360rpx;
+}
+
+@keyframes viz-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.viz-page__foot {
+  display: block;
+  margin-top: 16rpx;
+  font-size: 22rpx;
+  text-align: center;
+  color: var(--dn-faint);
+}

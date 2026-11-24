@@ -34,6 +34,16 @@ export async function pageShowsYesterday(page, yesterday) {
   }
 }
 
+// 轮询等待日期控件切到昨日：切换日期会触发页面异步重载，单次判断容易漏判
+async function waitShowsYesterday(page, yesterday, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (await pageShowsYesterday(page, yesterday)) return true;
+    if (Date.now() >= deadline) return false;
+    await sleep(300);
+  }
+}
+
 // 跨 frame 点击文本
 async function clickText(page, text, index = 0) {
   try {
@@ -139,7 +149,7 @@ export async function selectYesterday(page, yesterday, customDateScript) {
       await page.evaluate(customDateScript);
     } catch (e) { /* 自定义脚本失败继续 */ }
     await sleep(800);
-    if (await pageShowsYesterday(page, yesterday)) {
+    if (await waitShowsYesterday(page, yesterday)) {
       return `已执行自定义日期脚本，页面日期已确认切换至 ${yesterday}`;
     }
     return `已执行自定义日期脚本，但未验证到日期切换（${yesterday}）`;
@@ -155,7 +165,7 @@ export async function selectYesterday(page, yesterday, customDateScript) {
   let jDiag = '';
   if (j && j.ok) {
     await sleep(600);
-    if (await pageShowsYesterday(page, yesterday)) {
+    if (await waitShowsYesterday(page, yesterday)) {
       await sleep(800);
       return `已经商智日期控件选择「昨日」（${j.opened}），页面日期已确认切换至 ${yesterday}`;
     }
@@ -171,7 +181,7 @@ export async function selectYesterday(page, yesterday, customDateScript) {
   for (const label of ['昨日', '昨天']) {
     if (await clickText(page, label, 0)) {
       await sleep(400);
-      if (await pageShowsYesterday(page, yesterday)) {
+      if (await waitShowsYesterday(page, yesterday)) {
         await sleep(800);
         return `已点「${label}」，页面日期已确认切换至 ${yesterday}${jDiag}`;
       }
@@ -189,7 +199,7 @@ export async function selectYesterday(page, yesterday, customDateScript) {
     for (const label of ['昨日', '昨天']) {
       if (await clickText(page, label, 0)) {
         await sleep(400);
-        if (await pageShowsYesterday(page, yesterday)) {
+        if (await waitShowsYesterday(page, yesterday)) {
           await sleep(800);
           return `已打开日期选择并点「${label}」，页面日期已确认切换至 ${yesterday}`;
         }
@@ -208,7 +218,7 @@ export async function selectYesterday(page, yesterday, customDateScript) {
       for (const label of ['查询', '确定', '确认', '搜索']) {
         if (await clickText(page, label, 0)) {
           await sleep(400);
-          if (await pageShowsYesterday(page, yesterday)) {
+          if (await waitShowsYesterday(page, yesterday)) {
             await sleep(800);
             return `已填入 ${yesterday} 并点「${label}」，页面日期已确认切换`;
           }
@@ -229,13 +239,34 @@ export async function selectYesterday(page, yesterday, customDateScript) {
       const r = String(await page.evaluate(clickCalendarDayJs(day)) || '');
       if (r.includes('clicked')) {
         await sleep(500);
-        if (await pageShowsYesterday(page, yesterday)) {
+        if (await waitShowsYesterday(page, yesterday)) {
           await sleep(800);
           return `已在日历中点击昨日（${day} 日），页面日期已确认切换至 ${yesterday}`;
         }
         last = `已在日历中点击昨日（${day} 日）但未验证到日期切换`;
       }
     } catch (e) { /* 忽略 */ }
+  }
+
+  // 所有策略都没通过严格校验：商智页面首屏异步渲染时点击常落空，
+  // 整页重载后重试一次日期控件（其余页面无该控件则不做无意义重载）。
+  let hasJdszControl = false;
+  try {
+    hasJdszControl = !!(await page.evaluate(
+      `!!document.querySelector('li[data-component-name="ComboDatePicker"], li.jmt-combo-date-picker-list-tag, [class*="ComboDatePicker"]')`
+    ));
+  } catch (e) { /* 忽略 */ }
+  if (hasJdszControl) {
+    try {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await sleep(1500);
+    } catch (e) { /* 忽略 */ }
+    const retry = await tryJdszPick(page, yesterday);
+    if (retry && retry.ok && await waitShowsYesterday(page, yesterday)) {
+      await sleep(800);
+      return `重载页面后经商智日期控件选择「昨日」（${retry.opened}），页面日期已确认切换至 ${yesterday}`;
+    }
+    last = `${last ? last + '；' : ''}重载页面后重试日期切换仍未生效`;
   }
 
   return last;

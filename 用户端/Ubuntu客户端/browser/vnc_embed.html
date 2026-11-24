@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BrowserAgent VNC</title>
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: #000;
+        overflow: hidden;
+      }
+      #screen {
+        width: 100%;
+        height: 100%;
+      }
+      #hint {
+        position: fixed;
+        top: 8px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 4px 10px;
+        border-radius: 6px;
+        background: rgb(0 0 0 / 60%);
+        color: #cfd8ff;
+        font: 12px/1.6 system-ui, sans-serif;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="screen"></div>
+    <div id="hint">连接中…</div>
+    <script type="module">
+      import RFB from './core/rfb.js';
+
+      const params = new URLSearchParams(location.search);
+      const path = (params.get('path') || 'websockify').replace(/^\/+/, '');
+      const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
+      const url = `${protocol}://${location.host}/${path}`;
+      const screen = document.getElementById('screen');
+      const hint = document.getElementById('hint');
+
+      const rfb = new RFB(screen, url, {
+        credentials: { password: '' },
+      });
+      rfb.scaleViewport = true;
+      rfb.resizeSession = false;
+
+      rfb.addEventListener('connect', () => {
+        hint.remove();
+        rfb.focus();
+      });
+      rfb.addEventListener('disconnect', () => {
+        hint.textContent = '连接已断开';
+      });
+      screen.addEventListener('click', () => rfb.focus());
+      window.addEventListener('resize', () => {
+        rfb.scaleViewport = true;
+      });
+    </script>
+  </body>
+</html>

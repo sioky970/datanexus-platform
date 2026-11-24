@@ -67,7 +67,7 @@ const WelcomePage = ({ isDark, onNavigate }: WelcomePageProps) => {
     {
       icon: TrendingUp,
       title: "返回平台查看 AI 分析",
-      desc: "采集入库后自动生成行业数据、市场指数、关键词分析等经营洞察。",
+      desc: "采集入库后按需一键生成行业数据、市场指数、关键词分析等经营洞察。",
     },
   ];
   const features = [

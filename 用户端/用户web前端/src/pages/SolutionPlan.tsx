@@ -55,6 +55,7 @@ import {
 } from "lucide-react";
 import logoHorizontal from "../assets/logo-horizontal.png";
 import { apiJSON } from "@/lib/api-fetch";
+import { formatDateTime } from "@/lib/date-format";
 
 // ═══════════════════════════════════════════════════════════════
 // 莫兰迪明亮系色板（本模块独立主题）
@@ -168,9 +169,9 @@ const TIME_RANGES: { key: TimeRange; label: string; labelEn: string }[] = [
 ];
 
 const RANGE_META: Record<TimeRange, { title: string; desc: string }> = {
-  day: { title: "日度经营执行方案", desc: "当日核心动作与分时投放安排，按日复盘、次日校准。" },
+  day: { title: "日度经营执行方案", desc: "当日核心动作与执行节奏安排，按日复盘、次日校准。" },
   week: { title: "周度经营执行方案", desc: "按周初 / 周中 / 周末三段推进，周度复盘并迁移预算。" },
-  month: { title: "月度经营执行方案", desc: "按周推进的完整月度闭环，覆盖目标、关键词投放与复盘机制。" },
+  month: { title: "月度经营执行方案", desc: "按周推进的完整月度闭环，覆盖目标、行动计划与复盘机制。" },
   quarter: { title: "季度经营执行方案", desc: "月度结构 × 月份里程碑，按 3 个月度阶段推进并滚动微调。" },
 };
 
@@ -250,10 +251,22 @@ interface ExecPlan {
   adjustmentNote?: string;
   /** 四周期趋势序列：历史点取自采集库，未来点取自本周期目标（实线 / 虚线） */
   trends?: Partial<Record<TimeRange, TrendPayload>>;
+  /** 四周期专属章节：每个周期各自生成 summary / diagnosis / strategies / kpis / offenseDefense / review */
+  periods?: Partial<Record<TimeRange, PeriodPayload>>;
   /** 上期方案与新采集数据的达成对比（自动回执） */
   autoReceipt?: AutoReceiptPayload;
   /** 全章节图表数据（后端按章节生成，前端逐章渲染） */
   charts?: ExecChart[];
+}
+
+/** 单周期专属章节（2026-11-12：后端按周期分别生成，切换周期时内容随周期变化） */
+interface PeriodPayload {
+  summary?: string;
+  diagnosis?: { problems?: Dict[]; opportunities?: Dict[] };
+  strategies?: Dict[];
+  kpis?: Dict[];
+  offenseDefense?: OffenseDefensePayload;
+  review?: Dict[];
 }
 
 interface AutoReceiptItem {
@@ -421,6 +434,13 @@ const SECTIONS_BY_RANGE: Record<TimeRange, SectionKey[]> = {
   quarter: ["overview", "targets", "trend", "keywords", "strategy", "actions", "kpi", "offenseDefense", "review"],
 };
 
+/** 隐藏章节：后端照常生成并返回，前端不展示（恢复时清空本数组即可） */
+const HIDDEN_SECTION_KEYS: SectionKey[] = ["keywords"];
+
+function visibleSectionKeys(range: TimeRange): SectionKey[] {
+  return SECTIONS_BY_RANGE[range].filter((key) => !HIDDEN_SECTION_KEYS.includes(key));
+}
+
 /** 同一章节在不同维度下的标题不同，导航列表随维度重排 */
 const SECTION_LABELS: Record<SectionKey, Partial<Record<TimeRange, string>>> = {
   overview: { day: "当日概览", week: "本周概览", month: "方案总览", quarter: "季度概览" },
@@ -436,18 +456,19 @@ const SECTION_LABELS: Record<SectionKey, Partial<Record<TimeRange, string>>> = {
 };
 
 function sectionsOf(range: TimeRange): ExecSectionDef[] {
-  return SECTIONS_BY_RANGE[range].map((key) => {
+  return visibleSectionKeys(range).map((key) => {
     const def = SECTION_DEFS[key];
     return { ...def, label: SECTION_LABELS[key][range] ?? def.label };
   });
 }
 
 function hasSection(range: TimeRange, key: SectionKey): boolean {
-  return SECTIONS_BY_RANGE[range].includes(key);
+  return visibleSectionKeys(range).includes(key);
 }
 
 function sectionNo(range: TimeRange, key: SectionKey): string {
-  const index = SECTIONS_BY_RANGE[range].indexOf(key);
+  // 按可见章节顺位编号，隐藏章节不会留下空号
+  const index = visibleSectionKeys(range).indexOf(key);
   return String(index + 1).padStart(2, "0");
 }
 
@@ -455,7 +476,9 @@ function sectionNo(range: TimeRange, key: SectionKey): string {
 const EXEC_CHART_COLORS = [C.sage, C.mauve, C.camel, C.blue, "#8FA37E", "#B08968"];
 
 function SectionCharts({ charts, section, compact = false }: { charts?: ExecChart[]; section: string; compact?: boolean }) {
-  const items = list<ExecChart>(charts).filter((chart) => text(chart.section) === section);
+  const items = list<ExecChart>(charts).filter(
+    (chart) => text(chart.section) === section && !isAdContent(text(chart.title), text(chart.insight)),
+  );
   if (items.length === 0) return null;
   return (
     <div className={`${compact ? "mb-3" : "mb-4"} grid grid-cols-1 gap-3 ${items.length > 1 ? "lg:grid-cols-2" : ""}`}>
@@ -515,8 +538,9 @@ function SectionCharts({ charts, section, compact = false }: { charts?: ExecChar
 
 /** 上期目标达成对比（自动回执）：完成度进度条 + 状态色 */
 function AutoReceiptBlock({ receipt }: { receipt?: AutoReceiptPayload }) {
-  if (!receipt || list<AutoReceiptItem>(receipt.items).length === 0) return null;
-  const items = list<AutoReceiptItem>(receipt.items);
+  if (!receipt) return null;
+  const items = list<AutoReceiptItem>(receipt.items).filter((item) => !isAdContent(text(item.metric)));
+  if (items.length === 0) return null;
   const rate = typeof receipt.overallCompletion === "number" ? receipt.overallCompletion : 0;
   const statusStyle = (status: string) =>
     status === "达成" ? { bg: C.sageSoft, fg: C.sage }
@@ -539,7 +563,7 @@ function AutoReceiptBlock({ receipt }: { receipt?: AutoReceiptPayload }) {
         <div className="min-w-0">
           <span className="block text-xs font-bold" style={{ color: C.ink }}>上次计划目标达成</span>
           <span className="block text-[11.5px] mt-0.5" style={{ color: C.inkFaint }}>
-            对比 {text(receipt.compareAt)} 采集数据 · 上次计划（{text(receipt.generatedAt)}）
+            对比 {formatDateTime(text(receipt.compareAt))} 采集数据 · 上次计划（{formatDateTime(text(receipt.generatedAt))}）
           </span>
         </div>
         <span className="ml-auto rounded-full px-3 py-1 text-[12.5px] font-bold" style={{ background: rate >= 100 ? C.sageSoft : rate >= 60 ? C.camelSoft : C.claySoft, color: rate >= 100 ? C.sage : rate >= 60 ? "#96794F" : C.clay }}>
@@ -583,15 +607,19 @@ function formatChartValue(value?: number): string {
 function OffenseDefenseBlock({ data }: { data?: OffenseDefensePayload }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   if (!data) return <EmptyBlock hint="当前计划未包含进攻防守表。" />;
-  const offense = list<OffenseItem>(data.offense);
-  const defense = list<DefenseItem>(data.defense);
-  const board = list<OffenseBoardItem>(data.dailyBoard);
-  const scoring = list<OffenseScoreItem>(data.scoring);
+  const offense = list<OffenseItem>(data.offense)
+    .filter((item) => !isAdContent(text(item.target), text(item.metric), text(item.budget)));
+  const defense = list<DefenseItem>(data.defense)
+    .filter((item) => !isAdContent(text(item.target), text(item.metric)));
+  const board = list<OffenseBoardItem>(data.dailyBoard)
+    .filter((item) => !isAdContent(text(item.metric)));
+  const scoring = list<OffenseScoreItem>(data.scoring)
+    .filter((item) => !isAdContent(text(item.offenseRule), text(item.defenseRule), text(item.action)));
   if (offense.length === 0 && defense.length === 0) {
     return <EmptyBlock hint="当前计划未包含进攻防守表。" />;
   }
   const renderActions = (actions: string[] | undefined, key: string) => {
-    const all = list<string>(actions);
+    const all = filterAdStrings(actions);
     if (all.length === 0) return null;
     const open = !!expanded[key];
     const visible = open ? all : all.slice(0, 2);
@@ -779,6 +807,30 @@ function list<T = Dict>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
 }
 
+// ──────────────────────────────────────────────────────────────
+// 关键词广告内容过滤（2026-11-12）：后端照常生成并返回，前端不展示。
+// 「关键词投放」整章已由 HIDDEN_SECTION_KEYS 隐藏；此处处理其余章节里零散出现的投放/出价/词层条目。
+// 恢复：把 AD_CONTENT_RE 改为 null 即可。
+// ──────────────────────────────────────────────────────────────
+const AD_CONTENT_RE: RegExp | null =
+  /关键词|主推词|品牌词|品类精准词|长尾词|竞品词|搜索推广|付费推广|京东快车|京准通|搜索广告|付费点击|推广费|推广花费|出价|词层|卡位|抢位|CPC/i;
+
+function isAdContent(...values: unknown[]): boolean {
+  if (!AD_CONTENT_RE) return false;
+  return values.some((value) => typeof value === "string" && AD_CONTENT_RE.test(value));
+}
+
+function filterAdStrings(items: unknown): string[] {
+  return list<string>(items).filter((item) => !isAdContent(item));
+}
+
+/** 按句过滤摘要里的关键词广告描述 */
+function filterAdSentences(value: string): string {
+  if (!value) return value;
+  const parts = value.match(/[^。；;\n]+[。；;]?/g) ?? [];
+  return parts.filter((part) => !isAdContent(part)).join("").trim();
+}
+
 function shareNumber(value: unknown): number {
   const num = typeof value === "number" ? value : parseFloat(String(value ?? "").replace("%", ""));
   return Number.isFinite(num) ? num : 0;
@@ -929,7 +981,8 @@ function buildTargetBarMetrics(exec: Dict): TargetBarMetric[] {
   const order: string[] = [];
   const map = new Map<string, TargetBarMetric>();
   for (const r of TARGET_RANGE_ORDER) {
-    const items = list<Dict>(exec.targets?.[r]?.metrics);
+    const items = list<Dict>(exec.targets?.[r]?.metrics)
+      .filter((item) => !isAdContent(text(item.label), text(item.labelEn)));
     for (const item of items) {
       const label = text(item.label);
       if (!label) continue;
@@ -1577,10 +1630,16 @@ export function SolutionExecution({ onBack }: { onBack?: () => void }) {
 
   const level = RANGE_LEVEL[range];
   const targets = exec.targets?.[range] ?? {};
-  const phases = list<Dict>(exec.actionPhases?.[range]);
-  const metrics = list<Dict>(targets.metrics);
-  const channels = list<Dict>(targets.channels);
-  const festivals = list<Dict>(targets.festivals);
+  // 关键词广告内容过滤：整章已被隐藏，其余章节里零散的投放/出价/词层条目也一并过滤
+  const phases = list<Dict>(exec.actionPhases?.[range])
+    .map((phase): Dict => ({ ...phase, tasks: filterAdStrings(phase.tasks) }))
+    .filter((phase) => list<string>(phase.tasks).length > 0);
+  const metrics = list<Dict>(targets.metrics)
+    .filter((metric) => !isAdContent(text(metric.label), text(metric.labelEn)));
+  const channels = list<Dict>(targets.channels)
+    .filter((channel) => !isAdContent(text(channel.channel), text(channel.channelEn)));
+  const festivals = list<Dict>(targets.festivals)
+    .filter((festival) => !isAdContent(text(festival.festival), text(festival.theme)));
   const keywordTiers = list<Dict>(targets.keywords);
   const timeSlots = list<Dict>(exec.timeSlots);
   const slotMax = Math.max(1, ...timeSlots.map((slot) => shareNumber(slot.share)));
@@ -1588,16 +1647,31 @@ export function SolutionExecution({ onBack }: { onBack?: () => void }) {
   const detailTiers = list<KeywordTier>(keywordDetail.tiers);
   const dailyWindows = list<Dict>(keywordDetail.dailyWindows);
   const adjustments = list<Dict>(keywordDetail.adjustments);
-  const problems = list<Dict>(exec.diagnosis?.problems);
-  const opportunities = list<Dict>(exec.diagnosis?.opportunities);
-  const strategies = list<Dict>(exec.strategies);
-  const kpis = list<Dict>(exec.kpis);
-  const reviews = list<Dict>(exec.review);
+  // 周期性章节：新方案按 periods[range] 取本周期专属内容，旧方案（无 periods）回退到顶层扁平字段
+  const periodPayload = (exec.periods?.[range] ?? {}) as Dict;
+  const periodDiagnosis = (periodPayload.diagnosis ?? exec.diagnosis) as ExecPlan["diagnosis"];
+  const problems = list<Dict>(periodDiagnosis?.problems)
+    .filter((item) => !isAdContent(text(item.title), text(item.execPoint || item.desc)));
+  const opportunities = list<Dict>(periodDiagnosis?.opportunities)
+    .filter((item) => !isAdContent(text(item.title), text(item.execPoint || item.desc)));
+  const strategies = list<Dict>(periodPayload.strategies ?? exec.strategies)
+    .map((strategy): Dict => ({
+      ...strategy,
+      points: list<unknown>(strategy.points)
+        .filter((point) => !isAdContent(typeof point === "string" ? point : text((point as Dict)?.text))),
+    }))
+    .filter((strategy) => !isAdContent(text(strategy.title), text(strategy.desc)) && list<Dict>(strategy.points).length > 0);
+  const kpis = list<Dict>(periodPayload.kpis ?? exec.kpis).filter((kpi) => !isAdContent(text(kpi.name)));
+  const reviews = list<Dict>(periodPayload.review ?? exec.review)
+    .map((review): Dict => ({ ...review, items: filterAdStrings(review.items) }))
+    .filter((review) => list<string>(review.items).length > 0);
+  const offenseDefenseData = (periodPayload.offenseDefense ?? exec.offenseDefense) as ExecPlan["offenseDefense"];
+  const summaryText = filterAdSentences(text(periodPayload.summary ?? exec.summary));
   // 达成趋势：优先使用后端按粒度的聚合序列，缺失时降级为「基线 → 本期目标」两点
+  const backendTrendMetrics = list<TrendMetric>(exec.trends?.[range]?.metrics)
+    .filter((metric) => !isAdContent(text(metric.label)));
   const trendMetrics: TrendMetric[] =
-    list<TrendMetric>(exec.trends?.[range]?.metrics).length > 0
-      ? list<TrendMetric>(exec.trends?.[range]?.metrics)
-      : fallbackTrendMetrics(metrics);
+    backendTrendMetrics.length > 0 ? backendTrendMetrics : fallbackTrendMetrics(metrics);
 
   return (
     <SolutionShell
@@ -1667,7 +1741,7 @@ export function SolutionExecution({ onBack }: { onBack?: () => void }) {
             <p className="mt-2 text-sm leading-relaxed" style={{ color: C.inkSoft }}>{RANGE_META[range].desc}</p>
             {plan ? (
               <p className="mt-2 text-[12.5px]" style={{ color: C.inkFaint }}>
-                {text(exec.planNo, "EP")} · {text(exec.generatedAt, "—")} 生成 · 店铺：{text(exec.shopName, "—")} · 已读取分析报告 {exec.reportCount ?? 0} / 9
+                {text(exec.planNo, "EP")} · {formatDateTime(text(exec.generatedAt))} 生成 · 店铺：{text(exec.shopName, "—")} · 已读取分析报告 {exec.reportCount ?? 0} / 9
                 {exec.hasCollectedData === false ? " · 暂无采集数据，数值以「基线待回填」呈现" : ""}
               </p>
             ) : null}
@@ -1722,9 +1796,9 @@ export function SolutionExecution({ onBack }: { onBack?: () => void }) {
               {/* 01 方案总览 */}
               <ExecSection id="sp-overview" refCb={(el) => { sectionRefs.current["sp-overview"] = el; }} no={sectionNo(range, "overview")} icon={<Flag size={16} />} title={SECTION_LABELS.overview[range] ?? "方案总览"} titleEn="Overview">
                 <SectionCharts charts={exec.charts} section="overview" />
-                {text(exec.summary) ? (
+                {summaryText ? (
                   <div className="mb-4 rounded-2xl px-4 py-3 text-sm font-semibold" style={{ background: C.sageSoft, color: "#55654B" }}>
-                    {exec.summary}
+                    {summaryText}
                   </div>
                 ) : null}
                 {/* 四周期目标：标签切换指标维度 + 柱状图对比（原目标卡片网格已替换） */}
@@ -1797,7 +1871,7 @@ export function SolutionExecution({ onBack }: { onBack?: () => void }) {
                           </div>
                           <p className="mt-2 text-xs font-semibold" style={{ color: C.mauve }}>{text(festival.theme)}</p>
                           <ul className="mt-2 space-y-1.5">
-                            {list<string>(festival.highlights).map((item) => (
+                            {filterAdStrings(festival.highlights).map((item) => (
                               <li key={item} className="flex items-start gap-2 text-xs" style={{ color: C.inkSoft }}>
                                 <CheckCircle2 size={12} className="mt-0.5 shrink-0" style={{ color: C.mauve }} />
                                 <span>{item}</span>
@@ -1837,7 +1911,8 @@ export function SolutionExecution({ onBack }: { onBack?: () => void }) {
                 <TrendPanel range={range} metrics={trendMetrics} />
               </ExecSection>
 
-              {/* 03 关键词投放 */}
+              {/* 03 关键词投放（关键词广告内容：后端照常输出，前端隐藏不展示） */}
+              {hasSection(range, "keywords") ? (
               <ExecSection id="sp-keywords" refCb={(el) => { sectionRefs.current["sp-keywords"] = el; }} no={sectionNo(range, "keywords")} icon={<Key size={16} />} title={SECTION_LABELS.keywords[range] ?? "关键词投放"} titleEn="Keyword Ads">
                 <SectionCharts charts={exec.charts} section="keywords" />
                 <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl px-4 py-2.5 text-xs" style={{ background: C.sageSoft, color: "#55654B" }}>
@@ -2041,6 +2116,7 @@ export function SolutionExecution({ onBack }: { onBack?: () => void }) {
                   </div>
                 )}
               </ExecSection>
+              ) : null}
 
               {/* 执行核对（只列执行前置事项，不阐述原因）：日在「当日动作清单」中直接体现，不单列章节 */}
               {hasSection(range, "diagnosis") ? (
@@ -2251,7 +2327,7 @@ export function SolutionExecution({ onBack }: { onBack?: () => void }) {
               {/* 08 进攻防守表（替代原风险与应对） */}
               <ExecSection id="sp-offense-defense" refCb={(el) => { sectionRefs.current["sp-offense-defense"] = el; }} no={sectionNo(range, "offenseDefense")} icon={<ShieldCheck size={16} />} title={SECTION_LABELS.offenseDefense[range] ?? "进攻防守表"} titleEn="Offense & Defense">
                 <SectionCharts charts={exec.charts} section="offenseDefense" />
-                <OffenseDefenseBlock data={exec.offenseDefense} />
+                <OffenseDefenseBlock data={offenseDefenseData} />
               </ExecSection>
 
               {/* 09 复盘机制 */}

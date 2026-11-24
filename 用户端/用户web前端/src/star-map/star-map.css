@@ -1,0 +1,227 @@
+/**
+ * 星图导航动画样式（2026-11-24）
+ *
+ * 全部用 CSS keyframes / transition 实现，不引入动画库。
+ * 命名统一 sm- 前缀，避免与业务样式冲突。
+ * prefers-reduced-motion 下统一降级为「不位移、只淡入」。
+ */
+
+/* ── 恒星呼吸辉光 ── */
+@keyframes sm-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.28);
+    opacity: 0.32;
+  }
+}
+
+/* ── 轨道环旋转 ── */
+@keyframes sm-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sm-spin-rev {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+/* ── 行星说明卡：淡入 + 轻微上浮 ── */
+@keyframes sm-tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sm-tip {
+  animation: sm-tip-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: bottom center;
+}
+
+/* ── 谋势面板入场 ── */
+@keyframes sm-foresight-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sm-foresight {
+  animation: sm-foresight-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* tab 内容切换时重播（key 变化触发） */
+.sm-foresight-in {
+  animation: sm-foresight-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* ── 星点闪烁 ── */
+@keyframes sm-twinkle {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+/* ── 引力线流光 ── */
+@keyframes sm-dash {
+  to {
+    stroke-dashoffset: -240;
+  }
+}
+
+/* ── 星图整体淡入（从页面返回星图时） ── */
+@keyframes sm-map-in {
+  from {
+    opacity: 0;
+    transform: scale(1.035);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+}
+
+/* ── 页面进入（星图 → 页面） ── */
+@keyframes sm-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* ── 节点错峰出现 ── */
+@keyframes sm-rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+/* ── 底部动线卡片上浮 ── */
+@keyframes sm-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.sm-anim-map-in {
+  animation: sm-map-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sm-anim-page-in {
+  animation: sm-page-in 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sm-anim-slide-up {
+  animation: sm-slide-up 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 行星节点：进入动画自带 translate(-50%,-50%)，hover 缩放放在内层元素上，
+   避免 transform 互相覆盖导致节点跳到左上角。 */
+.sm-planet {
+  /* 用 backwards 而不是 both：动画结束后回到元素自身的 opacity，
+     这样「别的星域被悬停时压暗」的内联透明度才不会被动画终值覆盖。 */
+  animation: sm-rise 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.sm-orbit-ring {
+  animation: sm-spin 160s linear infinite;
+}
+
+.sm-orbit-ring-inner {
+  animation: sm-spin-rev 92s linear infinite;
+}
+
+.sm-pulse-glow {
+  animation: sm-pulse 4.6s ease-in-out infinite;
+}
+
+.sm-twinkle {
+  animation: sm-twinkle 3.6s ease-in-out infinite;
+}
+
+.sm-flow-line {
+  stroke-dasharray: 3 9;
+  animation: sm-dash 9s linear infinite;
+}
+
+/* 命令面板遮罩 */
+.sm-palette-backdrop {
+  backdrop-filter: blur(10px) saturate(1.1);
+  animation: sm-map-in 220ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sm-anim-map-in,
+  .sm-anim-page-in,
+  .sm-anim-slide-up,
+  .sm-tip,
+  .sm-foresight,
+  .sm-foresight-in,
+  .sm-planet,
+  .sm-pulse-glow,
+  .sm-twinkle,
+  .sm-orbit-ring,
+  .sm-orbit-ring-inner,
+  .sm-palette-backdrop {
+    animation: none !important;
+  }
+  .sm-flow-line {
+    animation: none !important;
+  }
+}
+
+/* 星图滚动条（窄屏列表模式） */
+.sm-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+.sm-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.sm-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+}

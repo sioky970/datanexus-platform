@@ -5,6 +5,7 @@
  * 类型定义与后端 industry_data.go 的 JSON 协议保持一致。
  */
 
+import { withApiPrefix } from "./build-env";
 import { apiJSON, getAuthToken } from "./api-fetch";
 
 // ===== 行业类目 =====
@@ -634,7 +635,7 @@ export function subscribeIndustryProgress(
     });
     return () => {};
   }
-  const url = `/api/industry/data/progress?token=${encodeURIComponent(token)}`;
+  const url = withApiPrefix(`/api/industry/data/progress?token=${encodeURIComponent(token)}`);
   const es = new EventSource(url);
   es.onmessage = (ev) => {
     try {

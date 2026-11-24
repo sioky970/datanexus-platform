@@ -336,7 +336,7 @@ export function ProductCopy() {
             {currentData && (
               <Badge variant="outline" className="text-xs">
                 {currentData.date}
-                {currentData.createdAt ? ` · ${currentData.createdAt}` : ""}
+                {currentData.createdAt ? ` · ${formatDateTime(currentData.createdAt)}` : ""}
               </Badge>
             )}
             <Button

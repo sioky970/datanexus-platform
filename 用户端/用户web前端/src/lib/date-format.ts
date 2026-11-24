@@ -36,6 +36,19 @@ export function formatDateTime(input?: string | number | Date | null): string {
 }
 
 /**
+ * 统一解析为毫秒时间戳，仅供排序/比较使用，语义与 formatDateTime 保持一致：
+ * 规范字面量按北京时间解析，RFC3339 等按绝对时刻解析。
+ */
+export function parseDateTimeMs(input?: string | null): number {
+  if (!input) return 0;
+  const s = String(input).trim();
+  if (LITERAL_FULL.test(s)) return new Date(`${s.replace(" ", "T")}+08:00`).getTime();
+  if (LITERAL_NO_SEC.test(s)) return new Date(`${s.replace(" ", "T")}:00+08:00`).getTime();
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? 0 : d.getTime();
+}
+
+/**
  * 数据库北京字面量直接显示（不做时区换算）。
  * 适用于「DB 存储字面量=北京时间、被驱动补 Z 标记」的字段（如套餐到期时间），
  * 若按绝对时刻解析再转本地会多出 8 小时。

@@ -1,0 +1,9 @@
+# BrowserAgent 本地服务配置
+listen_addr: ":8088"
+cloud_base_url: "https://api.datanexus-agent.com"
+data_dir: "/var/lib/browser-agent"
+web_dir: "/opt/browser-agent/web"
+retention_days: 3
+vnc_url: "http://127.0.0.1:6080"
+dsh_bin: "dsh"
+workspace_dir: "/var/lib/browser-agent/workspace"

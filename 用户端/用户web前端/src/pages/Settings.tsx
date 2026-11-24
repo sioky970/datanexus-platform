@@ -1053,9 +1053,9 @@ const DataManagementTab = () => {
                       </span>
                     </div>
                     <div className="flex items-center gap-3 mt-1 text-[11.5px] text-muted-foreground">
-                      <span>{bp.createdAt}</span>
+                      <span>{formatDateTime(bp.createdAt)}</span>
                       <span>{formatBytes(bp.dataSize)}</span>
-                      {bp.restoredAt && <span>恢复于 {bp.restoredAt}</span>}
+                      {bp.restoredAt && <span>恢复于 {formatDateTime(bp.restoredAt)}</span>}
                     </div>
                     {/* 表记录数明细 */}
                     {bp.tableCounts && Object.keys(bp.tableCounts).length > 0 && (

@@ -1,0 +1,168 @@
+:root {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #0b1020;
+  color: #e8edff;
+}
+
+.app-shell {
+  min-height: 100vh;
+}
+
+.app-sider {
+  display: flex;
+  flex-direction: column;
+  background: #0d1430 !important;
+  border-right: 1px solid #1b2547;
+}
+
+.brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 20px 18px 16px;
+}
+
+.brand-logo {
+  display: block;
+  height: 38px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.brand-sub {
+  font-size: 12px;
+  color: #8e9bc4;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sider-footer {
+  margin-top: auto;
+  padding: 16px 18px;
+  border-top: 1px solid #1b2547;
+}
+
+.sider-footer-text {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #7785ad;
+  word-break: break-all;
+}
+
+.app-header {
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 24px;
+  background: #0b1020;
+  border-bottom: 1px solid #1b2547;
+}
+
+.header-title {
+  font-size: 18px;
+  font-weight: 650;
+  color: #eef2ff;
+}
+
+.header-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: #8e9bc4;
+}
+
+.app-content {
+  min-height: calc(100vh - 76px);
+  padding: 24px;
+  background: #0b1020;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.page-title {
+  font-size: 22px;
+  font-weight: 650;
+  color: #eef2ff;
+}
+
+.page-sub {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #8e9bc4;
+}
+
+.browser-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.metric-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.browser-page {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 124px);
+  min-height: 520px;
+}
+
+.browser-page .page-head {
+  margin-bottom: 12px;
+}
+
+.browser-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid #1c274a;
+  border-radius: 12px;
+  background: #0f1630;
+}
+
+.browser-address {
+  flex: 1;
+}
+
+.vnc-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+  border: 0;
+  border-radius: 12px;
+  background: #000;
+}
+
+.placeholder-card {
+  border: 1px solid #1c274a;
+  border-radius: 14px;
+  background: #0f1630;
+}

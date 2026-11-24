@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { withApiPrefix } from "@/lib/build-env";
 import { Link } from "react-router-dom";
 import {
   Eye, EyeOff,
@@ -48,7 +49,7 @@ const Login = ({ onLogin, isDark, onToggleTheme }: LoginProps) => {
     if (!password) { setError("请输入密码"); return; }
     setPwdLoading(true);
     try {
-      const res = await fetch("/api/auth/login", {
+      const res = await fetch(withApiPrefix("/api/auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: account.trim(), password }),

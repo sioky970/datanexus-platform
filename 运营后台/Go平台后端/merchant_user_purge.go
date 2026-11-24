@@ -222,6 +222,7 @@ var userDataWipeSteps = []wipeStep{
 	{label: "用户行业每日请求", table: "user_industry_daily_requests", userCol: "user_id", merchCol: "merchant_id"},
 	{label: "用户成本记录", table: "user_costs", userCol: "user_id", merchCol: "merchant_id"},
 	{label: "用户设置", table: "merchant_user_settings", userCol: "user_id"},
+	{label: "微信小程序绑定", table: "wx_miniprogram_bindings", userCol: "user_id"},
 	{label: "用户登录会话", table: "merchant_sessions", userCol: "user_id"},
 	{label: "用户页面布局", table: "merchant_page_layouts", userCol: "user_id", merchCol: "merchant_id", shopCol: "shop_id"},
 	{label: "商户标签绑定", table: "merchant_tag_bindings", userCol: "user_id", merchCol: "merchant_id"},

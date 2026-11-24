@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,8 +50,8 @@ const (
 
 // appVersion 当前后端版本号，每次发布时更新
 // 格式：V<大版本>-YYYYMMDD-XNNN（X=F 前端 / B 后端 / A 全栈，NNN=当日序号）
-// 本次为后端发布（flow_daily 事实文本补充每日搜索渠道指标 + 汇总分组缺失回填），使用 B 类型版本号
-const appVersion = "V1-20261108-B002"
+// 本次为后端发布（小程序 AI 助手：done 事件下发追问，模型漏输出时后端补全保证 3 条）
+const appVersion = "V1-20261120-B010"
 
 // cstZone 北京时区（UTC+8）。业务统一约定：
 //  1. merchant_users.expires_at / merchant_plans.expired_at 的 DATETIME 字面量一律为北京时间
@@ -603,21 +604,23 @@ type session struct {
 }
 
 type app struct {
-	db                  *sql.DB
-	dashboard           dashboardOverview
-	fileStore           fileStorage
-	aiRelay             *aiRelayClient
-	progressHub         *workflowProgressHub
-	industryProgressHub *industryProgressHub
-	tushenshi           *tushenshiClient
-	liveMarketStates    sync.Map                // key: "userID|industryCode" (string), value: *liveMarketState（按用户隔离）
-	jdLiveStates        sync.Map                // key: "userID|industryCode" (string), value: *jdTrafficLiveState（按用户隔离）
-	industryGenMarkers  sync.Map                // key: dataID (string), value: industryGenMarker（当前生成批次标记，供 SSE 重连补发 batch_start）
-	industryGenLocks    sync.Map                // key: dataID (string), value: struct{}（生成并发保护：同一 dataID 同一时间仅允许一个生成 goroutine）
-	flexTasks           *flexibleFactsTaskStore // 灵活 AI 入库异步任务（内存存储）
-	excelSummaryTasks   *excelSummaryTaskStore  // Excel 解析上传→AI 汇总总结异步任务（内存存储）
-	analysisRuns        *analysisAsyncStore     // 分析入口异步执行任务（2026-11-06，避免长生成被上游超时切断）
-	prepTasks           sync.Map                // 数据准备编排状态：key: userID (string), value: *prepState
+	db                   *sql.DB
+	dashboard            dashboardOverview
+	fileStore            fileStorage
+	aiRelay              *aiRelayClient
+	progressHub          *workflowProgressHub
+	industryProgressHub  *industryProgressHub
+	tushenshi            *tushenshiClient
+	liveMarketStates     sync.Map                // key: "userID|industryCode" (string), value: *liveMarketState（按用户隔离）
+	jdLiveStates         sync.Map                // key: "userID|industryCode" (string), value: *jdTrafficLiveState（按用户隔离）
+	industryGenMarkers   sync.Map                // key: dataID (string), value: industryGenMarker（当前生成批次标记，供 SSE 重连补发 batch_start）
+	industryGenLocks     sync.Map                // key: dataID (string), value: struct{}（生成并发保护：同一 dataID 同一时间仅允许一个生成 goroutine）
+	industryGenStartedAt sync.Map                // key: dataID (string), value: time.Time（生成协程启动时间，供运行期僵尸巡检判定，避免误杀刚启动的任务）
+	flexTasks            *flexibleFactsTaskStore // 灵活 AI 入库异步任务（内存存储）
+	excelSummaryTasks    *excelSummaryTaskStore  // Excel 解析上传→AI 汇总总结异步任务（内存存储）
+	analysisRuns         *analysisAsyncStore     // 分析入口异步执行任务（2026-11-06，避免长生成被上游超时切断）
+	prepTasks            sync.Map                // 数据准备编排状态：key: userID (string), value: *prepState
+	reportQueue          *reportGenerationQueue  // 全站报告生成统一任务队列（2026-11-10）
 }
 
 func main() {
@@ -631,6 +634,9 @@ func main() {
 		log.Fatal(err)
 	}
 	if err := ensureAnalysisDailyRuns(db); err != nil {
+		log.Fatal(err)
+	}
+	if err := ensureReportGenerationSchema(db); err != nil {
 		log.Fatal(err)
 	}
 	if err := ensureCollectFailures(db); err != nil {
@@ -658,6 +664,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// 报告生成队列：恢复上次运行遗留的排队任务（running 置失败可重试）
+	server.recoverReportGeneration()
 	addr := envOr("PORT", ":8080")
 	if !strings.HasPrefix(addr, ":") {
 		addr = ":" + addr
@@ -676,6 +684,11 @@ func main() {
 	// 行业数据：清理上次运行遗留的 generating 僵尸状态（生成 goroutine 不跨重启存活，
 	// 遗留的 generating 会让前端 SSE 永远等待「正在准备生成…」）
 	server.cleanupStaleIndustryGenerating()
+	// 行业数据：运行期僵尸巡检（启动清理之外的第二道保险，每分钟扫描一次）
+	server.startIndustryZombieSweeper(schedulerCtx)
+	// 采集：残留 running run 主动收口（每分钟扫描；与重复触发闸门共用
+	// collectRunHeartbeatWindow 心跳窗口，客户端崩溃未调 /finish 也能自动置 failed）
+	server.startCollectRunReaper(schedulerCtx)
 
 	log.Printf("DataNexus Go platform backend listening on %s", addr)
 	if err := http.ListenAndServe(addr, server.routes()); err != nil {
@@ -688,7 +701,7 @@ func newApp(db *sql.DB) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &app{
+	server := &app{
 		db:                  db,
 		dashboard:           defaultDashboard(),
 		fileStore:           store,
@@ -699,7 +712,9 @@ func newApp(db *sql.DB) (*app, error) {
 		flexTasks:           newFlexibleFactsTaskStore(),
 		excelSummaryTasks:   newExcelSummaryTaskStore(),
 		analysisRuns:        newAnalysisAsyncStore(),
-	}, nil
+	}
+	server.reportQueue = newReportGenerationQueue(server)
+	return server, nil
 }
 
 func (a *app) routes() http.Handler {
@@ -853,6 +868,17 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("/api/auth/permissions", a.withMerchantAuth(a.handleMerchantPermissions))
 	mux.HandleFunc("/api/auth/forgot-password", a.handleMerchantForgotPassword)
 	mux.HandleFunc("/api/auth/reset-password", a.handleMerchantResetPassword)
+	// 微信小程序登录与绑定（BFF 薄层，复用 merchant_sessions 会话体系，不新造令牌）
+	mux.HandleFunc("/api/wx/auth/login", a.handleWxAuthLogin)
+	mux.HandleFunc("/api/wx/auth/bind-phone", a.handleWxAuthBindPhone)
+	mux.HandleFunc("/api/wx/auth/bind-account", a.handleWxAuthBindAccount)
+	mux.HandleFunc("/api/wx/auth/review-login", a.handleWxAuthReviewLogin)
+	mux.HandleFunc("/api/wx/auth/binding", a.withMerchantAuth(a.handleWxAuthBinding))
+	mux.HandleFunc("/api/wx/auth/unbind", a.withMerchantAuth(a.handleWxAuthUnbind))
+	// 小程序 AI 经营助手：上下文（店铺/行业/数据覆盖）+ SSE 对话
+	mux.HandleFunc("/api/wx/assistant/context", a.withMerchantAuth(a.handleWXAssistantContext))
+	mux.HandleFunc("/api/wx/assistant/chat", a.withPlanGuard(a.handleWXAssistantChat))
+	mux.HandleFunc("/api/wx/assistant/topics", a.withMerchantAuth(a.handleWXAssistantTopics))
 	mux.HandleFunc("/api/shops", a.withMerchantAuth(a.handleMerchantShopListCreate))
 	mux.HandleFunc("/api/shops/", a.withMerchantAuth(a.handleMerchantShopRoutes))
 	mux.HandleFunc("/api/settings/profile", a.withMerchantAuth(a.handleSettingsProfile))
@@ -880,6 +906,10 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("/api/analysis/ocr-summary", a.withPlanGuard(a.handleOCRSummary))
 	mux.HandleFunc("/api/data-preparation/ensure", a.withMerchantAuth(a.handleDataPrepEnsure))
 	mux.HandleFunc("/api/data-preparation/status", a.withMerchantAuth(a.handleDataPrepStatus))
+	// 全站报告生成统一入口（2026-11-10）：一个接口 + 参数执行全量/板块/维度生成
+	mux.HandleFunc("/api/report-generation/catalog", a.withMerchantAuth(a.handleReportGenerationCatalog))
+	mux.HandleFunc("/api/report-generation/jobs", a.withMerchantAuth(a.handleReportGenerationJobs))
+	mux.HandleFunc("/api/report-generation/jobs/", a.withMerchantAuth(a.handleReportGenerationJobRoutes))
 	mux.HandleFunc("/api/ai/execute", a.withPlanGuard(a.handleAIExecute))
 	mux.HandleFunc("/api/ai/process", a.withPlanGuard(a.handleAIProcess))
 	mux.HandleFunc("/api/ai/requests/", a.withMerchantAuth(a.handleAIRequestRoutes))
@@ -2122,6 +2152,15 @@ func (a *app) handleMerchantRefresh(w http.ResponseWriter, r *http.Request) {
 	// 刷新轮换：只作废旧会话的 refresh token，**保留其 access token 到自身过期**。
 	// ⚠️ 不可改为整行吊销（原实现）：采集过程中客户端会周期性刷新，整行吊销会让
 	// sidecar/引擎手里仍在用的旧 access token 立刻失效，最后一步入库报 token expired。
+	// 新会话继承旧会话的端标识（web / miniprogram），使刷新后仍可按端吊销。
+	sessionClient, err := a.merchantSessionClientByRefreshToken(payload.RefreshToken)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "merchant refresh failed", 50001)
+		return
+	}
+	if sessionClient == "" {
+		sessionClient = "web"
+	}
 	if err := a.invalidateMerchantRefreshToken(payload.RefreshToken); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to rotate merchant session", 50001)
 		return
@@ -2138,7 +2177,7 @@ func (a *app) handleMerchantRefresh(w http.ResponseWriter, r *http.Request) {
 	}
 	expiresAt := time.Now().Add(accessTokenTTL)
 	refreshExpiresAt := time.Now().Add(refreshTokenTTL)
-	if err := a.createMerchantSession(token, refreshToken, user.ID, expiresAt, refreshExpiresAt); err != nil {
+	if err := a.createMerchantSessionWithClient(token, refreshToken, user.ID, sessionClient, expiresAt, refreshExpiresAt); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to persist merchant session", 50001)
 		return
 	}
@@ -2147,7 +2186,14 @@ func (a *app) handleMerchantRefresh(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[merchant_refresh] 读取页面权限失败：%v", err)
 		pageIds = append([]string(nil), defaultUserPageIDs...)
 	}
-	writeSuccess(w, buildMerchantLoginPayload(user, pageIds, token, refreshToken, expiresAt, refreshExpiresAt))
+	result := buildMerchantLoginPayload(user, pageIds, token, refreshToken, expiresAt, refreshExpiresAt)
+	result["client"] = sessionClient
+	if sessionClient == wxClientMiniProgram {
+		// 小程序侧时间格式与登录接口保持一致（RFC3339 + 时区），见 wx_auth.go 的 formatWxTime
+		result["expiresAt"] = formatWxTime(expiresAt)
+		result["refreshExpiresAt"] = formatWxTime(refreshExpiresAt)
+	}
+	writeSuccess(w, result)
 }
 
 func (a *app) handleMerchantMe(w http.ResponseWriter, r *http.Request, user *merchantUser) {
@@ -3796,6 +3842,19 @@ func envOr(key, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+// envIntOr 读取正整数环境变量，缺失/非法/<=0 时回退默认值。
+func envIntOr(key string, fallback int) int {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil || parsed <= 0 {
+		return fallback
+	}
+	return parsed
 }
 
 func sortedKeys(values map[string]struct{}) []string {

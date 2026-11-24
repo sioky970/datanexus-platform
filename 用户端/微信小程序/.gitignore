@@ -1,0 +1,22 @@
+node_modules/
+dist/
+.temp/
+.swc/
+.rn_temp/
+.cache/
+*.log
+npm-debug.log*
+yarn-error.log*
+
+# 微信开发者工具本地私有配置（含个人 appid / 编译设置），不入库
+project.private.config.json
+
+# 上传私钥等密钥文件兜底规则：严禁入库（私钥应放在仓库外，经 WX_UPLOAD_KEY_PATH 引用）
+*.key
+private.*
+*.pem
+*-private.key
+
+.idea/
+.vscode/
+.DS_Store

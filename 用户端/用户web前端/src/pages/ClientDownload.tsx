@@ -34,6 +34,7 @@ import {
 import Navbar from "../components/landing/Navbar";
 import FooterSection from "../components/landing/FooterSection";
 import { fetchClientVersion, fetchClientStatus } from "../lib/client-api";
+import { formatDateTime } from "../lib/date-format";
 
 interface Props {
   /** 兼容 /app 内嵌调用（新设计为浅色落地风格，该参数不再生效） */
@@ -94,15 +95,9 @@ const ClientDownload = ({ onNavigate }: Props) => {
 
   const lastSeenText = (raw?: string | null): string => {
     if (!raw) return "";
-    const now = Date.now();
     const t = new Date(raw).getTime();
     if (isNaN(t)) return "";
-    const diffMin = Math.round((now - t) / 60000);
-    if (diffMin < 1) return "刚刚在线";
-    if (diffMin < 60) return `${diffMin} 分钟前在线`;
-    const diffHour = Math.round(diffMin / 60);
-    if (diffHour < 24) return `${diffHour} 小时前在线`;
-    return `${Math.round(diffHour / 24)} 天前在线`;
+    return `最近在线 ${formatDateTime(raw)}`;
   };
 
   const scrollToSteps = () =>

@@ -69,7 +69,7 @@ const DataPrepOverlay = ({ isDark, status, onRetry }: DataPrepOverlayProps) => {
             </h2>
             <p className={`text-xs ${d ? "text-slate-400" : "text-slate-500"}`}>
               {status.waitingData
-                ? "采集完成后将自动开始生成行业数据与分析报告"
+                ? "采集数据入库后，可在此按需发起行业数据与分析报告生成"
                 : "数据生成完成后即可查看各页面分析结果，请稍候"}
             </p>
           </div>

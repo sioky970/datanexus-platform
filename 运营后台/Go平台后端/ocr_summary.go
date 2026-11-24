@@ -248,16 +248,18 @@ func (a *app) handleOCRSummary(w http.ResponseWriter, r *http.Request, user *mer
 	// 竞品店铺唯一真实来源）；同 (merchant, industry, fact_date) 下按组合并，互不覆盖。
 	//
 	// 触发门控（Phase 2 补采）：flow_daily 当日仍存在待补采页（失败且未达重试上限）时
-	// 暂不构建快照、不触发数据准备编排，待补采完成入库（完整提交，门控通过）后再触发，
-	// 避免用残缺数据生成报告、补采完成后又重复重建（浪费 AI 额度）。overview 为快照类
-	// 附加页（不入页级台账），无补采门控语义，入库即构建。
+	// 暂不构建快照，待补采完成入库（完整提交，门控通过）后再构建，避免用残缺数据构建
+	// 快照、补采完成后又重复重建。overview 为快照类附加页（不入页级台账），无补采门控
+	// 语义，入库即构建。
+	//
+	// 采集与内容生成解耦：入库只做数据落地（含行业榜单快照），不再触发数据准备编排，
+	// 行业数据 / 日报总结 / 总体分析等 AI 内容统一由用户显式发起（报表页「重新分析」、
+	// 客户端「分析生成」页），避免采集完成即消耗模型额度。
 	if sourceType == "flow_daily" {
 		if a.hasPendingRetryPages(user.MerchantID, factDate) {
-			log.Printf("[ocr-summary] 当日(%s)仍存在待补采页，暂缓行业快照与数据准备触发 merchant=%s", factDate, user.MerchantID)
+			log.Printf("[ocr-summary] 当日(%s)仍存在待补采页，暂缓行业榜单快照构建 merchant=%s", factDate, user.MerchantID)
 		} else {
 			a.buildIndustryRankSnapshot(user.MerchantID, shopID, factDate, sourceType, []byte(rawJSON), []byte(summaryJSON))
-			// 数据准备编排器（触发点 A）：采集数据入库后自动启动「行业数据 + AI 报告」生成链路
-			a.maybeStartDataPreparation(user)
 		}
 	} else if sourceType == "overview" {
 		a.buildIndustryRankSnapshot(user.MerchantID, shopID, factDate, sourceType, []byte(rawJSON), []byte(summaryJSON))

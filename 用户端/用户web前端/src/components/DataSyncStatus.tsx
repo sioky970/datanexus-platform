@@ -1,27 +1,11 @@
 import { RefreshCw, CheckCircle2, Database, ChevronDown, Clock } from "lucide-react";
 import { SnapshotRow } from "../hooks/useShopData";
+import { formatDateTime } from "../lib/date-format";
 
 interface DataSyncStatusProps {
   snapshots: SnapshotRow[];
   loading?: boolean;
   onReload?: () => void;
-}
-
-// 格式化相对时间
-function relativeTime(isoStr: string): string {
-  try {
-    const d = new Date(isoStr.replace("T", " "));
-    const diff = Date.now() - d.getTime();
-    const mins = Math.floor(diff / 60000);
-    if (mins < 1) return "刚刚";
-    if (mins < 60) return `${mins} 分钟前`;
-    const hours = Math.floor(mins / 60);
-    if (hours < 24) return `${hours} 小时前`;
-    const days = Math.floor(hours / 24);
-    return `${days} 天前`;
-  } catch (_) {
-    return isoStr;
-  }
 }
 
 // 摘要：取快照里几个关键字段拼成一行
@@ -125,7 +109,7 @@ const DataSyncStatus = ({ snapshots, loading = false, onReload }: DataSyncStatus
                   </div>
                   <div className="flex flex-col items-end flex-shrink-0">
                     <span className="text-[11.5px] font-medium text-success">已存档</span>
-                    <span className="text-[11.5px] text-muted-foreground">{relativeTime(row.collected_at)}</span>
+                    <span className="text-[11.5px] text-muted-foreground">{formatDateTime(row.collected_at)}</span>
                   </div>
                 </div>
               ))}

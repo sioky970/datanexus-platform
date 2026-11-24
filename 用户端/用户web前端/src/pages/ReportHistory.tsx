@@ -6,7 +6,7 @@ import {
   AlertCircle, CheckCircle2, BrainCircuit, Users,
 } from "lucide-react";
 import { fetchAllLatestReports, type LatestReport } from "@/lib/report-api";
-import { formatDateTime } from "@/lib/date-format";
+import { formatDateTime, parseDateTimeMs } from "@/lib/date-format";
 import PageLoading from "@/components/PageLoading";
 
 interface Props { isDark?: boolean; onNavigate?: (page: string) => void; }
@@ -38,23 +38,6 @@ const DIMENSIONS: DimConfig[] = [
 // ── 工具函数 ──
 const formatTime = (iso?: string) => formatDateTime(iso);
 
-const formatTimeAgo = (iso?: string) => {
-  if (!iso) return null;
-  try {
-    const diff = Date.now() - new Date(iso).getTime();
-    const mins = Math.floor(diff / 60000);
-    if (mins < 1) return "刚刚";
-    if (mins < 60) return `${mins} 分钟前`;
-    const hours = Math.floor(mins / 60);
-    if (hours < 24) return `${hours} 小时前`;
-    const days = Math.floor(hours / 24);
-    if (days < 30) return `${days} 天前`;
-    return formatTime(iso);
-  } catch {
-    return null;
-  }
-};
-
 // ── KPI 卡片 ──
 const KpiCard = ({ icon: Icon, label, value, sub, color, isDark }: {
   icon: React.FC<{ size?: number; className?: string; style?: React.CSSProperties }>;
@@ -80,7 +63,6 @@ const DimCard = ({ dim, report, isDark, onView }: {
 }) => {
   const hasReport = report?.found;
   const Icon = dim.icon;
-  const timeAgo = hasReport ? formatTimeAgo(report.generatedAt) : null;
 
   return (
     <div className={`rounded-2xl border p-5 transition-all hover:shadow-md ${
@@ -118,7 +100,6 @@ const DimCard = ({ dim, report, isDark, onView }: {
             <Clock size={11} />
             <span>最近生成: {formatTime(report.generatedAt)}</span>
           </div>
-          {timeAgo && <span className="ml-[17px] opacity-70">({timeAgo})</span>}
         </div>
       )}
 
@@ -180,7 +161,7 @@ const ReportHistory = ({ isDark = true, onNavigate }: Props) => {
     for (const d of DIMENSIONS) {
       const r = latestReports[d.code];
       if (r?.found && r.generatedAt) {
-        if (!latest || new Date(r.generatedAt) > new Date(latest)) latest = r.generatedAt;
+        if (!latest || parseDateTimeMs(r.generatedAt) > parseDateTimeMs(latest)) latest = r.generatedAt;
       }
     }
     return latest;
@@ -228,7 +209,7 @@ const ReportHistory = ({ isDark = true, onNavigate }: Props) => {
         />
         <KpiCard
           icon={Clock} label="最近生成" value={latestTime ? formatTime(latestTime) : "--"}
-          sub={latestTime ? (formatTimeAgo(latestTime) || "") : "尚无报告"} color="#6366f1" isDark={isDark}
+          sub={latestTime ? formatTime(latestTime) : "尚无报告"} color="#6366f1" isDark={isDark}
         />
         <KpiCard
           icon={Sparkles} label="分析引擎" value="AI 工作流"

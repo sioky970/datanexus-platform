@@ -1,0 +1,49 @@
+{
+  "name": "datanexus-wx",
+  "version": "0.1.0",
+  "private": true,
+  "description": "京策云图（Datum Nebula）微信小程序（Taro 4 + React 18.3 + TypeScript）",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "dev:weapp": "taro build --type weapp --watch",
+    "build:weapp": "taro build --type weapp",
+    "typecheck": "tsc --noEmit",
+    "upload": "node scripts/upload.mjs"
+  },
+  "browserslist": [
+    "last 3 versions",
+    "Android >= 4.1",
+    "ios >= 8"
+  ],
+  "dependencies": {
+    "@babel/runtime": "^7.24.4",
+    "@tarojs/components": "4.3.3",
+    "@tarojs/helper": "4.3.3",
+    "@tarojs/plugin-framework-react": "4.3.3",
+    "@tarojs/plugin-platform-weapp": "4.3.3",
+    "@tarojs/react": "4.3.3",
+    "@tarojs/runtime": "4.3.3",
+    "@tarojs/shared": "4.3.3",
+    "@tarojs/taro": "4.3.3",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "zustand": "4.5.5"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.24.4",
+    "@babel/preset-react": "^7.24.1",
+    "@tarojs/cli": "4.3.3",
+    "@tarojs/webpack5-runner": "4.3.3",
+    "@types/react": "^18.3.12",
+    "@types/webpack-env": "^1.18.5",
+    "babel-preset-taro": "4.3.3",
+    "miniprogram-ci": "^2.1.31",
+    "postcss": "^8.4.38",
+    "react-refresh": "^0.14.2",
+    "sass": "^1.77.0",
+    "typescript": "^5.6.3",
+    "webpack": "5.91.0"
+  }
+}

@@ -38,7 +38,7 @@ import { cn } from "@/lib/utils"
 import { DataHint } from "@/components/DataHint"
 import { renderMarkdown, type DimItem } from "@/components/AnalysisPanel"
 import { executeAnalysis, fetchLatestReport, extractMarkdownFromOutput, resolveReportShopId } from "@/lib/report-api"
-import { formatDateTimeLiteral } from "@/lib/date-format"
+import { formatDateTime } from "@/lib/date-format"
 import { fetchClientVersion } from "@/lib/client-api"
 
 interface Props {
@@ -551,7 +551,7 @@ const KeywordAnalysis = ({ isDark = false }: Props) => {
                 <TrendingUp size={11} />基于行业热搜词榜
               </span>
             </div>
-            {reportAt && <span className={`text-[12.5px] ${isDark ? "text-slate-500" : "text-slate-400"}`}>生成于 {formatDateTimeLiteral(reportAt)}</span>}
+            {reportAt && <span className={`text-[12.5px] ${isDark ? "text-slate-500" : "text-slate-400"}`}>生成于 {formatDateTime(reportAt)}</span>}
           </div>
           <div className="p-4 sm:p-6">
             {analyzeErr && <div className="mb-3 flex items-center gap-2 text-xs text-rose-400"><AlertCircle size={13} />{analyzeErr}</div>}

@@ -106,7 +106,7 @@ type pagesWrapper struct {
 // policyConfig 流程级采集策略（纯配置驱动）：客户端据此执行登录检测与未登录处理，
 // 缺省时回退客户端内置默认策略。字段由管理后台编排、随已发布流程组下发给客户端。
 type policyConfig struct {
-	LoginCheckJS string          `json:"loginCheckJs,omitempty"` // 可选：登录检测 JS，返回未登录匹配词（空串=已登录）
+	LoginCheckJS  string          `json:"loginCheckJs,omitempty"`  // 可选：登录检测 JS，返回未登录匹配词（空串=已登录）
 	OnNotLoggedIn *policyNotLogin `json:"onNotLoggedIn,omitempty"` // 可选：未登录时的处理（跳转 + 停止）
 }
 
@@ -513,10 +513,10 @@ func (a *app) handleAdminCollectFlowRunDetail(w http.ResponseWriter, r *http.Req
 	runID := path[strings.LastIndex(path, "/")+1:]
 	var (
 		rid, flowID, fcode, merchantID, shopID, factDate, rstatus, errMsg string
-		flowVersion                                                        int
-		pagesRaw, summaryRaw                                               []byte
-		startedAt, updatedAt                                               time.Time
-		finishedAt                                                         sql.NullTime
+		flowVersion                                                       int
+		pagesRaw, summaryRaw                                              []byte
+		startedAt, updatedAt                                              time.Time
+		finishedAt                                                        sql.NullTime
 	)
 	err := a.db.QueryRow(`SELECT id, flow_id, flow_code, flow_version, merchant_id, shop_id, fact_date, status, pages_result_json, summary_json, error_message, started_at, finished_at, updated_at
 		FROM collect_flow_runs WHERE id = ?`, runID).
@@ -660,6 +660,19 @@ func (a *app) handleCollectFlowRunStart(w http.ResponseWriter, r *http.Request, 
 	} else {
 		factDate = t.Format("2006-01-02")
 	}
+	// 重复触发闸门（2026-11-12）：同一商户 + 店铺 + 流程组 + 事实日期已有「活跃」采集 run 时，
+	// 直接拒绝并回传已有 runId，避免两份采集并发写同一批页面、互相覆盖数据与状态。
+	// 判定以数据库状态为准（多进程 / 重启后依旧有效）；超过 collectRunHeartbeatWindow
+	// 无心跳的 run 由后台巡检收口为 failed，不参与拦截。
+	// 补采（trigger=retry）不建新 run 且用于修复失败页面，不受此限制。
+	if trigger != "retry" {
+		if activeRunID, aerr := a.findActiveCollectFlowRun(user.MerchantID, shopID, req.FlowCode, factDate); aerr != nil {
+			log.Printf("[collect_flow] 重复采集检查失败：%v", aerr)
+		} else if activeRunID != "" {
+			writeError(w, http.StatusConflict, "该店铺的采集流程正在执行中，请等待完成后再触发（runId="+activeRunID+"）", 40901)
+			return
+		}
+	}
 	id, err := collectFlowRunID()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), 50000)
@@ -676,6 +689,27 @@ func (a *app) handleCollectFlowRunStart(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	writeSuccess(w, map[string]interface{}{"runId": id, "factDate": factDate})
+}
+
+// findActiveCollectFlowRun 查询同商户 + 店铺 + 流程组 + 事实日期下仍在运行的采集 run。
+// 以 updated_at 作为心跳判定活跃（页面上报会刷新），超过 collectRunHeartbeatWindow
+// 未更新视为僵死，避免客户端崩溃残留的 running 记录把用户一整天都拦住。
+// 阈值与后台巡检（collectRunReapAfter）同源，避免闸门口径与收口口径不一致。
+func (a *app) findActiveCollectFlowRun(merchantID, shopID, flowCode, factDate string) (string, error) {
+	var runID string
+	cutoff := time.Now().UTC().Add(-collectRunHeartbeatWindow)
+	err := a.db.QueryRow(`SELECT id FROM collect_flow_runs
+		WHERE merchant_id = ? AND shop_id = ? AND flow_code = ? AND fact_date = ?
+		  AND status = 'running'
+		  AND updated_at > ?
+		ORDER BY started_at DESC LIMIT 1`, merchantID, shopID, flowCode, factDate, cutoff).Scan(&runID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return runID, nil
 }
 
 // cstDayRangeUTC 返回「今天（北京时间）」起止时刻的 UTC 值（collect_flow_runs.started_at 以 UTC 落库）

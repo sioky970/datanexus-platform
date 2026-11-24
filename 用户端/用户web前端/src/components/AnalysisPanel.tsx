@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   BarChart3, TrendingUp, TrendingDown, Minus,
   Play, RefreshCw, Loader2, AlertTriangle, CheckCircle2,
@@ -6,10 +6,6 @@ import {
   Download, Copy, Clock, ChevronDown, ChevronRight,
   Zap, Layers,
 } from "lucide-react";
-import {
-  LineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip,
-  ResponsiveContainer, CartesianGrid, Legend,
-} from "recharts";
 import {
   executeAnalysis,
   fetchReportDetail,
@@ -22,8 +18,11 @@ import {
 import { formatDateTime } from "@/lib/date-format";
 import { runWithConcurrency } from "@/lib/concurrency";
 import { ANALYSIS_DATA_CHANGED_EVENT, ANALYSIS_REANALYZE_DONE_EVENT } from "@/hooks/useOperationData";
+import { useLiveReports } from "@/hooks/useLiveReports";
 import PageLoading from "@/components/PageLoading";
-import { DataHint } from "@/components/DataHint";
+import { ChartCard } from "@/components/ChartCard";
+import { ReportTableBlock } from "@/components/ReportTableBlock";
+import type { ChartPayload } from "@/lib/chart-contract";
 import type {
   WorkflowRunDetail,
   ReportDetailResponse,
@@ -49,17 +48,14 @@ export interface DimItem {
   borderClass: string;
   desc: string;
   prompt: string;
+  /** 隐藏维度：仍保留配置与提示词，仅不在前端展示 / 不参与批量生成 */
+  hidden?: boolean;
 }
 
-export interface ChartPayload {
-  key: string;
-  title: string;
-  type: "line" | "bar" | "area";
-  data: Array<Record<string, any>>;
-  series: Array<{ key: string; name: string }>;
-  xKey: string;
-  span: number;
-}
+// 图表数据结构与渲染统一收敛到 @/lib/chart-contract + @/components/ChartCard
+export type { ChartPayload };
+export { ChartCard };
+export { CHART_COLORS } from "@/components/ChartCard";
 
 export type AnalysisStatus = "idle" | "loading" | "running" | "success" | "error";
 
@@ -73,8 +69,6 @@ export interface DimState {
   charts: ChartPayload[];
 }
 
-export const CHART_COLORS = ["#6366f1", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6"];
-
 export const initialDimState: DimState = {
   status: "idle",
   runDetail: null,
@@ -83,60 +77,6 @@ export const initialDimState: DimState = {
   error: "",
   generatedAt: "",
   charts: [],
-};
-
-// ──────────────────────────────────────────────────────────────
-// 图表渲染
-// ──────────────────────────────────────────────────────────────
-export const ChartCard = ({ chart }: { chart: ChartPayload }) => {
-  const colSpan = chart.span === 6 ? "lg:col-span-6" : "lg:col-span-12";
-  return (
-    <DataHint className={colSpan}>
-    <div className={`rounded-2xl border border-border bg-card p-4 ${colSpan}`}>
-      <h4 className="text-xs font-bold text-foreground mb-3">{chart.title}</h4>
-      <ResponsiveContainer width="100%" height={220}>
-        {chart.type === "bar" ? (
-          <BarChart data={chart.data} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-            <XAxis dataKey={chart.xKey} tick={{ fontSize: 10.5, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-            <YAxis tick={{ fontSize: 10.5, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-            <Tooltip
-              contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px", fontSize: 12.5 }}
-              labelStyle={{ color: "var(--muted-foreground)" }}
-            />
-            <Legend wrapperStyle={{ fontSize: 11.5 }} />
-            {chart.series.map((s, i) => (
-              <Bar key={s.key} dataKey={s.key} name={s.name} fill={CHART_COLORS[i % CHART_COLORS.length]} radius={[3, 3, 0, 0]} />
-            ))}
-          </BarChart>
-        ) : (
-          <LineChart data={chart.data} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-            <XAxis dataKey={chart.xKey} tick={{ fontSize: 10.5, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-            <YAxis tick={{ fontSize: 10.5, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-            <Tooltip
-              contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px", fontSize: 12.5 }}
-              labelStyle={{ color: "var(--muted-foreground)" }}
-            />
-            <Legend wrapperStyle={{ fontSize: 11.5 }} />
-            {chart.series.map((s, i) => (
-              <Line
-                key={s.key}
-                type="monotone"
-                dataKey={s.key}
-                name={s.name}
-                stroke={CHART_COLORS[i % CHART_COLORS.length]}
-                strokeWidth={2}
-                dot={{ r: 2, fill: CHART_COLORS[i % CHART_COLORS.length] }}
-                activeDot={{ r: 4 }}
-              />
-            ))}
-          </LineChart>
-        )}
-      </ResponsiveContainer>
-    </div>
-    </DataHint>
-  );
 };
 
 export const extractChartPayloads = (outputJson: Record<string, unknown> | undefined | null): ChartPayload[] => {
@@ -163,6 +103,145 @@ const META_LINE_RE = /^\s*\*{0,3}\s*(?:数据基础说明|数据说明|数据范
 const INTERNAL_TABLE_RE = /\b(?:flow_daily|transaction_daily|product_daily|traffic_core_daily|traffic_channel_daily|traffic_channel_summary|product_spu|product_sku|search_keyword_rank\w*)\b/g;
 // 无意义表格分隔行：不含 | 、由多段 :---/---:/--- 以空白组成（伪表格残留，渲染为噪音文本）
 const FAKE_TABLE_SEP_RE = /^\s*:?-{3,}:?(?:[\s\t]+:?-{3,}:?)+\s*$/;
+// AI 在数据缺失时习惯用「—」「-」「N/A」等占位符填单元格（2026-11-09 用户要求：全站分析内容
+// 一律不出现占位数据）。处理方式：占位单元格清空 → 整列无数据的列删除 → 整行无数据的行删除 →
+// 删完只剩名称列则整表省略；正文中「标签：—」这类行同样省略。
+const PLACEHOLDER_VALUE_RE = /^(?:—+|–+|－+|-{1,3}|\/{1,2}|N\/A|n\/a|NA|暂无数据|暂无|无数据|无|空|未知|待补充)$/;
+const TABLE_SEP_CELL_RE = /^:?-{2,}:?$/;
+const LABEL_PLACEHOLDER_LINE_RE = /^\s*(?:[-*]\s+)?(?:\*\*)?[^：:*|\n]{1,24}(?:\*\*)?\s*[：:]\s*(?:\*\*)?(?:—+|–+|－+|-{1,2}|N\/A|n\/a|\/)(?:\*\*)?\s*$/;
+
+const isPlaceholderCell = (cell: string): boolean => {
+  const v = cell.replace(/\*\*/g, "").trim();
+  return v === "" || PLACEHOLDER_VALUE_RE.test(v);
+};
+
+/** 单个值是否为占位数据（供概览卡片、复制/导出等非表格场景复用） */
+export const isPlaceholderValue = isPlaceholderCell;
+
+// 清洗一个连续 Markdown 表格块：清空占位单元格，删除全空列与全空行
+const stripPlaceholderTable = (block: string[]): string[] => {
+  const parsed = block.map((line) => {
+    const parts = line.split("|");
+    const cells = parts.slice(1).map((c) => c.trim());
+    if (cells.length > 0 && cells[cells.length - 1] === "") cells.pop();
+    return cells;
+  });
+  if (parsed.length === 0) return block;
+  const sepIndex = parsed.findIndex((cells) => cells.length > 0 && cells.every((c) => TABLE_SEP_CELL_RE.test(c)));
+  const headerIndex = sepIndex > 0 ? sepIndex - 1 : 0;
+  const dataIndexes = parsed.map((_, i) => i).filter((i) => i !== sepIndex && i !== headerIndex);
+  const colCount = Math.max(...parsed.map((r) => r.length));
+  const keep = Array.from({ length: colCount }, (_, ci) =>
+    ci === 0 ? true : dataIndexes.some((ri) => !isPlaceholderCell(parsed[ri][ci] ?? "")),
+  );
+  if (keep.filter(Boolean).length <= 1) return []; // 只剩名称列（或全部为空）→ 整表省略
+  const project = (cells: string[]) =>
+    cells.map((c, ci) => (keep[ci] ? c : "")).filter((_, ci) => keep[ci]);
+  const out: string[] = [];
+  parsed.forEach((cells, i) => {
+    if (i === sepIndex) {
+      out.push("| " + keep.filter(Boolean).map(() => "---").join(" | ") + " |");
+      return;
+    }
+    if (i === headerIndex) {
+      out.push("| " + project(cells).join(" | ") + " |");
+      return;
+    }
+    const projected = project(cells.map((c, ci) => (ci === 0 ? c : isPlaceholderCell(c) ? "" : c)));
+    if (!projected.some((c, ci) => ci > 0 && c !== "")) return; // 整行无数据 → 删除该行
+    out.push("| " + projected.join(" | ") + " |");
+  });
+  return out;
+};
+
+// ──────────────────────────────────────────────────────────────
+// 广告/推广板块隐藏（2026-11-11 用户要求：只隐藏不删除，恢复时清空本列表即可）
+// 命中标题的整节（含其下所有子标题）不在前端渲染，已生成的存量报告同样生效；
+// 隐藏后会重新顺位重排章节编号（一、二、三… / 3.1 / 3.2.2）。
+// ──────────────────────────────────────────────────────────────
+const HIDDEN_REPORT_SECTION_TITLES: RegExp[] = [
+  /^付费推广策略/,          // 运营规划 · 3.2.2
+  /^预算需求/,              // 运营规划 · 5.1
+  /^广告渠道投放效率/,      // 渠道分析 · 五
+  /^各渠道成本分析/,        // 流量成本分析 · 二
+  /^流量成本优化策略/,      // 流量成本分析 · 四
+  /^渠道权重调整方案/,      // 渠道策略优化 · 2.2
+  /^低效渠道诊断/,          // 渠道策略优化 · 四
+  /^各渠道专属运营策略/,    // 渠道策略优化 · 5.1
+];
+
+const CN_ORDINALS = [
+  "一", "二", "三", "四", "五", "六", "七", "八", "九", "十",
+  "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十",
+];
+
+const parseReportHeading = (line: string): { level: number; raw: string; title: string } | null => {
+  const m = line.match(/^(#{1,6})\s+(.*)$/);
+  if (!m) return null;
+  const raw = m[2].trim();
+  const title = raw
+    .replace(/^[一二三四五六七八九十百]+、\s*/, "")
+    .replace(/^\d+(?:\.\d+)*[.、]?\s*/, "");
+  return { level: m[1].length, raw, title };
+};
+
+/** 删除命中隐藏清单的章节（含全部子标题） */
+const hideReportSections = (lines: string[]): string[] => {
+  const out: string[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const heading = parseReportHeading(lines[i]);
+    if (heading && HIDDEN_REPORT_SECTION_TITLES.some((re) => re.test(heading.title))) {
+      i++;
+      while (i < lines.length) {
+        const next = parseReportHeading(lines[i]);
+        if (next && next.level <= heading.level) break;
+        i++;
+      }
+      continue;
+    }
+    out.push(lines[i]);
+    i++;
+  }
+  return out;
+};
+
+/** 章节编号顺位重排：一、二、三… → 3.1 → 3.2.2 */
+const renumberReportSections = (lines: string[]): string[] => {
+  // 仅对完整报告重排（首节为「一、」）；单章节片段不重排，避免把「六、」误改为「一、」
+  const isFullReport = lines.some((line) => {
+    const heading = parseReportHeading(line);
+    return heading?.level === 2 && /^一、/.test(heading.raw);
+  });
+  if (!isFullReport) return lines;
+  let top = 0;
+  let sub = 0;
+  let deep = 0;
+  return lines.map((line) => {
+    const heading = parseReportHeading(line);
+    const prefix = line.match(/^(#{1,6})\s+/)?.[1];
+    if (!heading || !prefix) return line;
+    if (heading.level === 2) {
+      top += 1;
+      sub = 0;
+      deep = 0;
+      if (!/^[一二三四五六七八九十百]+、/.test(heading.raw)) return line;
+      return `${prefix} ${CN_ORDINALS[top - 1] ?? top}、${heading.title}`;
+    }
+    if (heading.level === 3) {
+      if (top <= 0 || !/^\d+\.\d+(\s|$)/.test(heading.raw)) return line;
+      sub += 1;
+      deep = 0;
+      return `${prefix} ${top}.${sub} ${heading.title}`;
+    }
+    if (heading.level === 4) {
+      if (top <= 0 || sub <= 0 || !/^\d+\.\d+\.\d+(\s|$)/.test(heading.raw)) return line;
+      deep += 1;
+      return `${prefix} ${top}.${sub}.${deep} ${heading.title}`;
+    }
+    return line;
+  });
+};
 
 export const sanitizeReportMarkdown = (text: string): string => {
   if (!text) return text;
@@ -177,7 +256,23 @@ export const sanitizeReportMarkdown = (text: string): string => {
     kept.push(lines[i]);
     i++;
   }
-  let s = kept.join("\n");
+  // ② 占位数据清理：表格内「—」等占位单元格/全空列/全空行，以及「标签：—」型正文行
+  const cleaned: string[] = [];
+  for (let j = 0; j < kept.length; j++) {
+    if (kept[j].startsWith("|")) {
+      const block: string[] = [];
+      while (j < kept.length && kept[j].startsWith("|")) {
+        block.push(kept[j]);
+        j++;
+      }
+      cleaned.push(...stripPlaceholderTable(block));
+      j--; // 补偿 for 循环自增
+      continue;
+    }
+    if (LABEL_PLACEHOLDER_LINE_RE.test(kept[j])) continue;
+    cleaned.push(kept[j]);
+  }
+  let s = renumberReportSections(hideReportSections(cleaned)).join("\n");
   s = s.replace(INTERNAL_TABLE_RE, "店铺历史经营数据");
   // 剥离 AI 误输出的 HTML 标签（如 <span style="color:red">-43.36%</span>），仅保留其内文本
   s = s.replace(/<\/?[a-zA-Z][a-zA-Z0-9]*(?:\s[^<>]*)?\/?>/g, "");
@@ -207,6 +302,8 @@ const renderInline = (text: string): React.ReactNode => {
 export const renderMarkdown = (text: string): React.ReactNode[] => {
   const lines = sanitizeReportMarkdown(text).split("\n");
   const nodes: React.ReactNode[] = [];
+  // 记录最近的标题，作为紧随其后数据表的图表标题（如「1.1 核心销售指标趋势」）
+  let lastHeading = "";
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
@@ -229,30 +326,11 @@ export const renderMarkdown = (text: string): React.ReactNode[] => {
         tableRows.push(cells);
         i++;
       }
-      const filtered = tableRows.filter(r => !r.every(c => /^[-:]+$/.test(c)));
+      // 丢弃分隔行（拆分后末尾常带一个空单元格，故允许空串）与全空行
+      const filtered = tableRows.filter(r => !r.every(c => /^[-:—–]*$/.test(c)));
+      // 数据表 → 图表（折线 / 柱状 / 饼图）；纯文字表格仍按表格渲染
       nodes.push(
-        <DataHint key={`t${i}`}>
-        <div className="overflow-x-auto my-3 rounded-lg border border-border/60">
-          <table className="w-full text-[12.5px] border-collapse">
-            <thead>
-              <tr className="bg-muted/50 border-b border-border">
-                {filtered[0]?.map((h, hi) => (
-                  <th key={hi} className="text-left py-2 px-3 font-semibold text-foreground">{renderInline(h)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.slice(1).map((row, ri) => (
-                <tr key={ri} className="border-b border-border/30 hover:bg-muted/20 transition-colors">
-                  {row.map((cell, ci) => (
-                    <td key={ci} className="py-2 px-3 text-foreground/85">{renderInline(cell)}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        </DataHint>
+        <ReportTableBlock key={`t${i}`} rows={filtered} title={lastHeading} keySeed={`md-${i}`} />
       );
       continue;
     }
@@ -293,14 +371,17 @@ export const renderMarkdown = (text: string): React.ReactNode[] => {
       continue;
     }
     if (line.startsWith("### ")) {
+      lastHeading = line.slice(4).trim();
       nodes.push(<h4 key={i} className="text-[15px] font-bold text-foreground mt-4 mb-1.5 flex items-center gap-1.5"><span className="w-1 h-3.5 rounded-full bg-primary/50" />{line.slice(4)}</h4>);
       i++; continue;
     }
     if (line.startsWith("## ")) {
+      lastHeading = line.slice(3).trim();
       nodes.push(<h3 key={i} className="text-sm font-bold text-foreground mt-5 mb-2.5 flex items-center gap-2 pb-1.5 border-b border-border/50"><span className="w-1.5 h-4 rounded-sm bg-primary" />{line.slice(3)}</h3>);
       i++; continue;
     }
     if (line.startsWith("# ")) {
+      lastHeading = line.slice(2).trim();
       nodes.push(<h2 key={i} className="text-base font-bold text-foreground mt-5 mb-3">{line.slice(2)}</h2>);
       i++; continue;
     }
@@ -711,12 +792,18 @@ export const DimensionPanel = ({
       text = `# ${r.report_meta.report_title || dimension.label}\n\n`;
       if (r.overview_cards?.length) {
         text += "## 概览\n";
-        r.overview_cards.forEach(c => { text += `- ${c.card_title}: ${c.value}${c.unit || ""} ${c.trend_value || ""}\n`; });
+        r.overview_cards.forEach(c => {
+          if (isPlaceholderCell(String(c.value ?? ""))) return; // 占位数据不进入复制内容
+          const trend = isPlaceholderCell(String(c.trend_value ?? "")) ? "" : (c.trend_value || "");
+          text += `- ${c.card_title}: ${c.value}${c.unit || ""} ${trend}\n`;
+        });
         text += "\n";
       }
       r.sections?.forEach(s => {
-        text += `## ${s.title}\n${s.summary || ""}\n\n`;
-        if (s.content_markdown) text += s.content_markdown + "\n\n";
+        const body = sanitizeReportMarkdown(s.content_markdown || "");
+        const summary = sanitizeReportMarkdown(s.summary || "");
+        text += `## ${s.title}\n${summary}\n\n`;
+        if (body) text += body + "\n\n";
       });
       const sm = r.summary_module;
       if (sm.p0_actions?.length || sm.p1_actions?.length || sm.p2_actions?.length) {
@@ -726,7 +813,7 @@ export const DimensionPanel = ({
         sm.p2_actions?.forEach(a => { text += `- [P2] ${a.title}: ${a.execution_action}\n`; });
       }
     } else if (state.markdown) {
-      text = state.markdown;
+      text = sanitizeReportMarkdown(state.markdown);
     }
     if (!text) return;
     try { await navigator.clipboard.writeText(text); } catch { /* ignore */ }
@@ -738,10 +825,10 @@ export const DimensionPanel = ({
       const r = state.reportDetail;
       text = `# ${r.report_meta.report_title || dimension.label}\n\n`;
       r.sections?.forEach(s => {
-        text += `## ${s.title}\n${s.content_markdown || s.summary || ""}\n\n`;
+        text += `## ${s.title}\n${sanitizeReportMarkdown(s.content_markdown || s.summary || "")}\n\n`;
       });
     } else if (state.markdown) {
-      text = state.markdown;
+      text = sanitizeReportMarkdown(state.markdown);
     }
     if (!text) return;
     const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
@@ -848,12 +935,13 @@ export const DimensionPanel = ({
   // Success
   const report = reportDetail;
   const sections = report?.sections ?? [];
-  const overviewCards = report?.overview_cards;
+  // 概览卡片同样不展示占位数据（如「—」），值为空的卡片直接不渲染
+  const overviewCards = report?.overview_cards?.filter(c => !isPlaceholderValue(String(c.value ?? "")));
   const summaryModule = report?.summary_module;
   const hasSummary = summaryModule && (summaryModule.p0_actions?.length || summaryModule.p1_actions?.length || summaryModule.p2_actions?.length || summaryModule.global_risk_summary || summaryModule.global_opportunity_summary);
 
   return (
-    <div className="space-y-4 pb-4">
+    <div key={generatedAt} className="space-y-4 pb-4 fade-in-up">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2.5">
           <div className={`w-8 h-8 rounded-lg ${dimension.bgClass} flex items-center justify-center`}>
@@ -960,7 +1048,9 @@ interface BatchGenerateState {
   isRegenerate: boolean;
 }
 
-export const AnalysisPage = ({ dimensions, title, titleIcon: TitleIcon, pageKey }: AnalysisPageProps) => {
+export const AnalysisPage = ({ dimensions: dimensionsRaw, title, titleIcon: TitleIcon, pageKey }: AnalysisPageProps) => {
+  // 隐藏维度（如渠道ROI分析）仍保留在页面配置中，但不展示、不参与批量生成
+  const dimensions = useMemo(() => dimensionsRaw.filter((d) => !d.hidden), [dimensionsRaw]);
   const [activeDimension, setActiveDimension] = useState(0);
   const [shops, setShops] = useState<ShopItem[]>([]);
   const [selectedShopId, setSelectedShopId] = useState(() => localStorage.getItem("datanexus-report-shopId") || "");
@@ -1051,6 +1141,29 @@ export const AnalysisPage = ({ dimensions, title, titleIcon: TitleIcon, pageKey 
     );
     return () => { cancelled = true; };
   }, [selectedShopId]);
+
+  // ── 无刷新自动同步（2026-11-10）──
+  // 分析在其它页面 / 后台完成后，后端会写入最新报告缓存；这里周期性拉取并与当前缓存比对，
+  // 只有内容真正变化时才回填对应维度 —— 页面不刷新即平滑展示最新分析结果。
+  const reportCacheRef = useRef(reportCache);
+  reportCacheRef.current = reportCache;
+
+  const handleLiveReportUpdate = useCallback((changed: Record<string, LatestReport>) => {
+    setReportCache((prev) => ({ ...prev, ...changed }));
+    setDataStale(false); // 已同步到最新报告，旧的「数据已更新」提示可清除
+  }, []);
+
+  const { updatedCodes, lastSyncedAt } = useLiveReports({
+    shopId: selectedShopId,
+    codes: dimensions.map((d) => d.code),
+    cacheRef: reportCacheRef,
+    onUpdate: handleLiveReportUpdate,
+    enabled: !loading,
+  });
+
+  const updatedLabels = updatedCodes
+    .map((code) => dimensions.find((d) => d.code === code)?.label || "")
+    .filter(Boolean);
 
   const handleReportGenerated = useCallback((code: string, data: { markdown: string; charts: ChartPayload[]; generatedAt: string }) => {
     setReportCache((prev) => ({
@@ -1190,6 +1303,15 @@ export const AnalysisPage = ({ dimensions, title, titleIcon: TitleIcon, pageKey 
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
+      {/* 自动同步提示条：后端推送新分析结果后短暂提示（无需刷新页面） */}
+      {updatedCodes.length > 0 && (
+        <div className="flex items-center gap-2 px-4 py-2 border-b border-emerald-500/30 bg-emerald-500/10 text-emerald-400 text-[12.5px] flex-shrink-0 fade-in-up">
+          <Sparkles size={13} className="flex-shrink-0" />
+          <span className="leading-relaxed">
+            已自动载入最新分析结果{updatedLabels.length > 0 ? `（${updatedLabels.join("、")}）` : ""}，无需刷新页面。
+          </span>
+        </div>
+      )}
       {/* 数据更新提示条：上传新数据后提示报告可能过期 */}
       {dataStale && (
         <div className="flex items-center gap-2 px-4 py-2 border-b border-amber-500/30 bg-amber-500/10 text-amber-400 text-[12.5px] flex-shrink-0">
@@ -1209,6 +1331,11 @@ export const AnalysisPage = ({ dimensions, title, titleIcon: TitleIcon, pageKey 
           <div className="mb-3 text-[10.5px] text-muted-foreground text-center">
             {generatedCount}/{dimensions.length} 已生成
           </div>
+          {lastSyncedAt && (
+            <div className="mb-3 text-[10.5px] text-muted-foreground/60 text-center">
+              已同步 {formatDateTime(lastSyncedAt)}
+            </div>
+          )}
 
           <div className="space-y-1">
             {dimensions.map((d, i) => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { withApiPrefix } from "@/lib/build-env";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeftIcon, GitCommitHorizontalIcon, MonitorIcon, ServerIcon } from "lucide-react";
 import FooterSection from "../components/landing/FooterSection";
@@ -27,7 +28,7 @@ function ChangelogView() {
   // 实时拉取后端版本与在线状态（公开页面，直接原生 fetch，不带认证逻辑）
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/health")
+    fetch(withApiPrefix("/api/health"))
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error("bad status"))))
       .then((j) => {
         if (cancelled) return;

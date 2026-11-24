@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -440,54 +439,26 @@ func (a *app) handleAdminBusinessEntryRoutes(w http.ResponseWriter, r *http.Requ
 	}
 }
 
-// saveAnalysisReportCache 将工作流执行结果缓存到数据库，供刷新后恢复
-func (a *app) saveAnalysisReportCache(user *merchantUser, shopID, entryCode string, run *workflowRunDetail) {
-	if run == nil || run.OutputJSON == nil {
-		return
+// saveAnalysisReportCache 将工作流执行结果缓存到数据库，供刷新后恢复。
+// ⚠️ 口径统一（2026-11-10）：这里只写「当前维度」这一行缓存，不再顺带触发执行方案生成
+// （否则重生成单个板块会改动执行方案板块，违反「只变动被重生成板块」的约定）。
+// 需要执行方案时，由 /api/report-generation/jobs 在全部报告任务终态后显式排队生成。
+func (a *app) saveAnalysisReportCache(user *merchantUser, shopID, entryCode string, run *workflowRunDetail) bool {
+	reportMarkdown, chartPayloadsJSON, ok := extractAnalysisReportPayload(run)
+	if !ok {
+		return false
 	}
-	// 提取 markdown 文本
-	reportMarkdown := ""
-	if text, ok := run.OutputJSON["text"].(string); ok && strings.TrimSpace(text) != "" {
-		reportMarkdown = text
-	} else if finalOutput, ok := run.OutputJSON["finalOutput"].(map[string]interface{}); ok {
-		if md, ok := finalOutput["finalReportMarkdown"].(string); ok && strings.TrimSpace(md) != "" {
-			reportMarkdown = md
-		}
-	}
-	if strings.TrimSpace(reportMarkdown) == "" {
-		return
-	}
-	// 术语统一：报告正文中的旧产品名统一替换为「搜索推广」
-	reportMarkdown = kwInsightTermReplacer.Replace(reportMarkdown)
-	// 提取图表数据
-	chartPayloadsJSON := "[]"
-	if charts, ok := run.OutputJSON["chartPayloads"]; ok && charts != nil {
-		if raw, err := json.Marshal(charts); err == nil {
-			chartPayloadsJSON = string(raw)
-		}
-	} else if finalOutput, ok := run.OutputJSON["finalOutput"].(map[string]interface{}); ok {
-		if charts, ok := finalOutput["chartPayloads"]; ok && charts != nil {
-			if raw, err := json.Marshal(charts); err == nil {
-				chartPayloadsJSON = string(raw)
-			}
-		}
-	}
-	cacheID := fmt.Sprintf("arc_%s_%s", entryCode, shopID)
+	cacheID := analysisReportCacheID(entryCode, shopID)
 	now := time.Now().UTC()
-	generatedAt := run.FinishedAt
-	if strings.TrimSpace(generatedAt) == "" {
+	generatedAt := strings.TrimSpace(run.FinishedAt)
+	if generatedAt == "" {
 		generatedAt = now.Format("2006-01-02 15:04:05")
 	}
 	_, err := a.db.Exec(`REPLACE INTO analysis_report_cache
 		(id, merchant_id, shop_id, entry_code, workflow_run_id, report_markdown, chart_payloads_json, generated_at, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		cacheID, user.MerchantID, shopID, entryCode, run.ID, reportMarkdown, chartPayloadsJSON, generatedAt, now.Format("2006-01-02 15:04:05"))
-	if err != nil {
-		return
-	}
-	// 执行方案自动生成（2026-10-21）：九份核心分析报告全部落缓存后，
-	// 自动串行生成一版执行方案（含四周期编排），使「分析方案 → 执行方案」连贯为一个整体。
-	a.maybeAutoGenerateExecutionPlan(user, shopID)
+	return err == nil
 }
 
 // handleAllLatestReports 批量获取所有维度的最近一次分析报告缓存（一次查询代替 N 次请求）

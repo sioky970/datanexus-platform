@@ -5,19 +5,17 @@ import {
   type PrepStatus,
 } from "../lib/data-prep-api";
 
-// 轮询间隔：编排进行中 / 等待采集数据 4s（跟踪进度与捕捉编排启动）；
-// 已完成或空闲（有失败阶段等手动处理）30s 低频守望，用于捕捉
-// 「每日自动采集入库 → 后端编排自动启动（触发点 A）」后的过渡层展示
+// 轮询间隔：编排进行中 4s（跟踪进度）；已完成或空闲（有失败阶段等手动处理）
+// 30s 低频守望，保证用户在别处显式发起的编排也能在本页展示进度
 const POLL_ACTIVE_MS = 4000;
 const POLL_IDLE_MS = 30_000;
 
 /**
  * 数据准备编排状态轮询 hook
  *
- * - 启用时只查询状态（2026-09-15 约定：登录不触发采集与报告重新分析）；
- *   编排由「每日采集入库后端自动启动（触发点 A）」或用户手动重试发起
- * - waitingData（暂无采集数据）期间改用 ensure 轮询兜底：数据落库后由前端侧
- *   也能拉起编排（不依赖采集回调的触发点 A），避免编排无人启动的空转
+ * - 采集与内容生成解耦（2026-11-10）：本 hook 只查询状态，任何情况都不调用 ensure，
+ *   AI 内容（行业数据 / 日报总结 / 总体分析）仅在用户显式操作时生成
+ *   （报表页「重新分析」、客户端「分析生成」页「补齐缺失」、失败重试）
  * - 编排运行中（running）每 4s 轮询进度；已完成/空闲降为 30s 低频守望
  */
 export function useDataPreparation(enabled: boolean) {
@@ -59,22 +57,21 @@ export function useDataPreparation(enabled: boolean) {
     }
   }, []);
 
-  // 下次轮询延迟：无状态/运行中/等待数据 → 活跃间隔；完成或空闲 → 低频守望
+  // 下次轮询延迟：无状态/运行中 → 活跃间隔；完成或空闲 → 低频守望
   const nextDelay = (s: PrepStatus | null) =>
-    !s || s.running || s.waitingData ? POLL_ACTIVE_MS : POLL_IDLE_MS;
+    !s || s.running ? POLL_ACTIVE_MS : POLL_IDLE_MS;
 
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
 
     const tick = async () => {
-      const s = statusRef.current?.waitingData ? await retry() : await refresh();
+      const s = await refresh();
       if (cancelled) return;
       timerRef.current = window.setTimeout(tick, nextDelay(s));
     };
 
     (async () => {
-      // 首次只查询状态，不调用 ensure：登录/进入应用不主动触发编排与重新分析
       const first = await refresh();
       if (cancelled) return;
       timerRef.current = window.setTimeout(tick, nextDelay(first));
@@ -84,7 +81,7 @@ export function useDataPreparation(enabled: boolean) {
     // 回到前台若不主动拉一次，过渡层会停留在挂起前的旧进度（看似「卡住」）
     const onVisibility = () => {
       if (document.visibilityState !== "visible") return;
-      void (statusRef.current?.waitingData ? retry() : refresh());
+      void refresh();
     };
     document.addEventListener("visibilitychange", onVisibility);
 

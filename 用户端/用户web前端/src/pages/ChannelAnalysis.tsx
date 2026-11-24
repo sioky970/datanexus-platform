@@ -14,7 +14,7 @@ import PageLoading from "@/components/PageLoading";
 import { DataHint } from "@/components/DataHint";
 import { renderMarkdown, type DimItem } from "@/components/AnalysisPanel";
 import { executeAnalysis, fetchLatestReport, extractMarkdownFromOutput, resolveReportShopId } from "@/lib/report-api";
-import { formatDateTimeLiteral } from "@/lib/date-format";
+import { formatDateTime } from "@/lib/date-format";
 interface Props { isDark?: boolean; onNavigate?: (page: string) => void; }
 
 // ── 渠道分析维度：接入统一分析流程（ANALYSIS_PAGE_REGISTRY） ──
@@ -512,7 +512,7 @@ const ChannelAnalysis = ({ isDark = false, onNavigate }: Props) => {
               <FileText size={15} className="text-indigo-400" />
               <h3 className={`text-sm font-semibold ${isDark ? "text-white" : "text-slate-900"}`}>渠道分析报告</h3>
             </div>
-            {reportAt && <span className={`text-[12.5px] ${isDark ? "text-slate-500" : "text-slate-400"}`}>生成于 {formatDateTimeLiteral(reportAt)}</span>}
+            {reportAt && <span className={`text-[12.5px] ${isDark ? "text-slate-500" : "text-slate-400"}`}>生成于 {formatDateTime(reportAt)}</span>}
           </div>
           <div className="p-4 sm:p-6">
             {analyzeErr && <div className="mb-3 flex items-center gap-2 text-xs text-rose-400"><AlertCircle size={13} />{analyzeErr}</div>}

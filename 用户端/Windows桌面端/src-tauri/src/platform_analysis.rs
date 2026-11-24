@@ -7,7 +7,7 @@
 //   POST /api/data-preparation/ensure              补齐缺失阶段（幂等）
 //
 // 口径约定：
-//   - 触发单维度时发送**通用提示词**（与 Go 后端自身自动生成路径 data_preparation.go 的
+//   - 触发单维度时发送**通用提示词**（与 Go 后端 data_preparation.go 的补齐路径
 //     runReportStage 同一文案），维度结构/字数由后端 system prompt（report.<code> + .suffix）决定，
 //     故客户端无需复制 web 端各页面的逐维度长提示词。
 //   - 数据准备三阶段的店铺由服务端按用户主店铺（user.PrimaryShopID）解析，无需传参。

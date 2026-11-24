@@ -40,6 +40,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import DynamicChart from "@/components/industry/DynamicChart";
 import DataTable from "@/components/industry/DataTable";
 import { DataHint } from "@/components/DataHint";
+import { formatDateTime } from "@/lib/date-format";
 import logoBrand from "../assets/logo-dark-horizontal.png";
 import logoBrandLight from "../assets/logo-horizontal.png";
 
@@ -300,6 +301,8 @@ interface ChapterConfig {
   labelEn: string;
   icon: React.FC<{ size?: number; className?: string }>;
   category: ChartCategory;
+  /** 隐藏章节：仍保留章节配置与渲染逻辑，仅不在前端导航中展示 */
+  hidden?: boolean;
 }
 
 const CHAPTERS: ChapterConfig[] = [
@@ -308,7 +311,7 @@ const CHAPTERS: ChapterConfig[] = [
   { id: "future", label: "未来建议", labelEn: "Future", icon: Lightbulb, category: "future" },
   { id: "summary", label: "综合总结", labelEn: "Summary", icon: ClipboardList, category: "summary" },
   { id: "product", label: "行业商机", labelEn: "Opportunity", icon: Package, category: "product" },
-  { id: "ad", label: "广告投放", labelEn: "Ad Plan", icon: Megaphone, category: "ad" },
+  { id: "ad", label: "广告投放", labelEn: "Ad Plan", icon: Megaphone, category: "ad", hidden: true },
   { id: "persona", label: "用户画像", labelEn: "Persona", icon: Users, category: "persona" },
   { id: "competitor", label: "竞品分析", labelEn: "Competitor", icon: Swords, category: "competitor" },
   { id: "policy", label: "政策合规", labelEn: "Policy", icon: Scale, category: "policy" },
@@ -316,6 +319,9 @@ const CHAPTERS: ChapterConfig[] = [
   { id: "after_sales", label: "售后服务", labelEn: "After-sales", icon: Headphones, category: "after_sales" },
   { id: "regional", label: "区域营销", labelEn: "Regional", icon: MapPin, category: "regional" },
 ];
+
+// 广告投放板块隐藏（2026-11-11 用户要求：只隐藏不删除，把 ad 的 hidden 去掉即可恢复）
+const VISIBLE_CHAPTERS = CHAPTERS.filter((c) => !c.hidden);
 
 // ===== 行业设置引导（联系客服） =====
 
@@ -1250,7 +1256,7 @@ function ChapterSideNav({
         <div className="mb-3">{header}</div>
 
         <div className="space-y-1">
-          {CHAPTERS.map((ch) => {
+          {VISIBLE_CHAPTERS.map((ch) => {
             const Icon = ch.icon;
             const active = ch.id === activeId;
             const enabled = readySet ? readySet.has(ch.id) : true;
@@ -1333,6 +1339,19 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
 
   // 防止 complete/error 之后 EventSource 重连重复触发
   const doneRef = useRef(false);
+
+  // 「正在准备生成…」等待计时：SSE 长时间收不到任何 batch 事件时给出可操作提示，
+  // 避免后端生成协程已中断、但记录仍是 generating 时前端无限等待。
+  const [prepareWaitSecs, setPrepareWaitSecs] = useState(0);
+  useEffect(() => {
+    if (!generating || runningBatches.size > 0 || readyChapters.size > 0) {
+      setPrepareWaitSecs(0);
+      return;
+    }
+    setPrepareWaitSecs(0);
+    const timer = window.setInterval(() => setPrepareWaitSecs((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [generating, runningBatches.size, readyChapters.size]);
 
   const loadInitial = useCallback(async () => {
     setLoading(true);
@@ -1455,7 +1474,7 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
       if (ev.type === "batch_progress") {
         setRegenChars(ev.charsReceived || 0);
         // 提示条同步显示生成字数进度
-        const chLabel = CHAPTERS.find((c) => c.id === regening)?.label ?? regening;
+        const chLabel = VISIBLE_CHAPTERS.find((c) => c.id === regening)?.label ?? regening;
         setChargeMsg(`正在重新分析「${chLabel}」章节…已生成 ${(ev.charsReceived || 0).toLocaleString()} 字`);
         return;
       }
@@ -1465,7 +1484,7 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
       if (ev.type === "complete") {
         doneRef.current = true;
         // 章节提示统一用中文标签（CHAPTERS.label），避免向用户暴露英文章节 id
-        const chName = CHAPTERS.find((c) => c.id === regening)?.label ?? regening;
+        const chName = VISIBLE_CHAPTERS.find((c) => c.id === regening)?.label ?? regening;
         const applyLatest = (latest: { data?: IndustryDailyData | null } | null) => {
           if (latest?.data) {
             setData(latest.data);
@@ -1574,7 +1593,7 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
     if (!generating) return;
     if (readyChapters.size === 0) return;
     if (readyChapters.has(activeChapter)) return;
-    const firstReady = CHAPTERS.find((c) => readyChapters.has(c.id));
+    const firstReady = VISIBLE_CHAPTERS.find((c) => readyChapters.has(c.id));
     if (firstReady) setActiveChapter(firstReady.id);
   }, [readyChapters, generating, activeChapter]);
 
@@ -1632,7 +1651,7 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
       const res = await regenerateIndustryChapter(chapter);
       if (res.status === "generating") {
         // 提示用中文标签（CHAPTERS.label），不直接透出后端 message 中的英文章节 id
-        const chLabel = CHAPTERS.find((c) => c.id === chapter)?.label ?? chapter;
+        const chLabel = VISIBLE_CHAPTERS.find((c) => c.id === chapter)?.label ?? chapter;
         setChargeMsg(`正在重新分析「${chLabel}」章节，请稍候`);
         return;
       }
@@ -1645,7 +1664,7 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
       // 另一页面/会话已在生成同一行业时，后端会以「正在生成中」拒绝本次点击；
       // 此时保持订阅等待完成信号而非报错中断，完成后 SSE/轮询会把最新数据刷进本页面。
       if (msg.includes("正在生成") || msg.includes("生成中")) {
-        const chLabel = CHAPTERS.find((c) => c.id === chapter)?.label ?? chapter;
+        const chLabel = VISIBLE_CHAPTERS.find((c) => c.id === chapter)?.label ?? chapter;
         setChargeMsg(`正在重新分析「${chLabel}」章节，请稍候`);
         return;
       }
@@ -1670,7 +1689,7 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
       (sum, b) => sum + (batchChars[b.index] ?? 0), 0
     );
 
-    const activeChapterConfig = CHAPTERS.find((c) => c.id === activeChapter) ?? CHAPTERS[0];
+    const activeChapterConfig = VISIBLE_CHAPTERS.find((c) => c.id === activeChapter) ?? VISIBLE_CHAPTERS[0];
     const chapterReady = readyChapters.has(activeChapterConfig.id);
 
     return (
@@ -1698,7 +1717,7 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
                 </div>
               </div>
               <div className="text-[10.5px] text-muted-foreground text-center mt-1">
-                {readyChapters.size}/{CHAPTERS.length} 已生成
+                {readyChapters.size}/{VISIBLE_CHAPTERS.length} 已生成
               </div>
             </>
           }
@@ -1726,7 +1745,9 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
                 <p className="text-xs text-muted-foreground">
                   {activeBatches.length > 0
                     ? `当前并发生成 ${activeBatches.length} 批 · 已接收 ${activeTotalChars.toLocaleString()} 字`
-                    : "数据引擎并行分析中，全程无超时，请耐心等待"}
+                    : prepareWaitSecs >= 60
+                      ? `已等待 ${prepareWaitSecs} 秒仍未收到生成进度，任务可能已中断，请点击「重新生成」重试`
+                      : "数据引擎并行分析中，全程无超时，请耐心等待"}
                 </p>
               </div>
               <span className="text-xs tabular-nums text-muted-foreground shrink-0">
@@ -1855,11 +1876,11 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
     return <IndustryBindingView isDark={isDark} />;
   }
 
-  const activeChapterConfig = CHAPTERS.find((c) => c.id === activeChapter) ?? CHAPTERS[0];
+  const activeChapterConfig = VISIBLE_CHAPTERS.find((c) => c.id === activeChapter) ?? VISIBLE_CHAPTERS[0];
 
   // 已生成章节集合：供左栏副导航显示状态圆点与「x/12 已生成」进度
   const generatedChapters = new Set(
-    data ? CHAPTERS.filter((c) => hasChapterText(c, data)).map((c) => c.id) : []
+    data ? VISIBLE_CHAPTERS.filter((c) => hasChapterText(c, data)).map((c) => c.id) : []
   );
 
   // 左栏副导航头部：生成入口已收敛到顶部「一键生成全部」（2026-11-04），仅保留进度状态
@@ -1867,7 +1888,7 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
     <div className="text-[10.5px] text-muted-foreground text-center mt-1.5">
       {regenChapter === activeChapterConfig.id
         ? `正在重新分析「${activeChapterConfig.label}」…`
-        : `${generatedChapters.size}/${CHAPTERS.length} 已生成`}
+        : `${generatedChapters.size}/${VISIBLE_CHAPTERS.length} 已生成`}
     </div>
   );
 
@@ -1906,7 +1927,7 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
               </button>
             </div>
             <p className="text-xs text-muted-foreground">
-              {data ? `数据日期：${data.dataDate} · 生成时间：${data.generatedAt}` : "暂无数据，点击右侧按钮生成今日行业数据"}
+              {data ? `数据日期：${data.dataDate} · 生成时间：${formatDateTime(data.generatedAt)}` : "暂无数据，点击右侧按钮生成今日行业数据"}
             </p>
           </div>
           {/* 生成按钮：有数据时生成操作已收敛到左栏副导航，此处仅在无数据引导时展示 */}

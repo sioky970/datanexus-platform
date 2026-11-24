@@ -96,8 +96,11 @@ func openDatabase() (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(20)
-	db.SetMaxIdleConns(10)
+	// 连接池随生成并发上调（2026-11-24 提速）：并发 16 时最多 16 个任务同时写入状态/缓存，
+	// 原 20 上限在多任务落库与普通请求叠加时容易排队；MySQL max_connections 默认 151，60 安全。
+	maxOpen := envIntOr("MYSQL_MAX_OPEN_CONNS", 60)
+	db.SetMaxOpenConns(maxOpen)
+	db.SetMaxIdleConns(maxOpen / 2)
 	db.SetConnMaxLifetime(30 * time.Minute)
 	if err := db.Ping(); err != nil {
 		return nil, err
@@ -222,6 +225,25 @@ CREATE TABLE IF NOT EXISTS merchant_sessions (
   INDEX idx_merchant_sessions_user_id (user_id),
   INDEX idx_merchant_sessions_expires_at (expires_at),
   INDEX idx_merchant_sessions_refresh_token (refresh_token)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS wx_miniprogram_bindings (
+  id VARCHAR(64) PRIMARY KEY,
+  user_id VARCHAR(64) NOT NULL,
+  open_id VARCHAR(64) NOT NULL,
+  union_id VARCHAR(64) NOT NULL DEFAULT '',
+  phone VARCHAR(255) NOT NULL DEFAULT '',
+  status VARCHAR(16) NOT NULL DEFAULT 'active',
+  bind_source VARCHAR(16) NOT NULL DEFAULT 'phone',
+  bound_at DATETIME NOT NULL,
+  last_login_at DATETIME NULL,
+  revoked_at DATETIME NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  active_user_id VARCHAR(64) GENERATED ALWAYS AS (IF(status = 'active', user_id, NULL)) STORED,
+  UNIQUE KEY uk_wx_open_id (open_id),
+  UNIQUE KEY uk_wx_active_user (active_user_id),
+  INDEX idx_wx_user_status (user_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
@@ -1985,6 +2007,8 @@ CREATE TABLE IF NOT EXISTS user_agreement_signatures (
 		"refresh_token":      "ALTER TABLE merchant_sessions ADD COLUMN refresh_token VARCHAR(128) NOT NULL DEFAULT '' AFTER token",
 		"refresh_expires_at": "ALTER TABLE merchant_sessions ADD COLUMN refresh_expires_at DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00' AFTER expires_at",
 		"revoked_at":         "ALTER TABLE merchant_sessions ADD COLUMN revoked_at DATETIME NULL AFTER refresh_expires_at",
+		// client 端标识（web / miniprogram）：仅用于审计与按端吊销，不参与权限判断
+		"client": "ALTER TABLE merchant_sessions ADD COLUMN client VARCHAR(32) NOT NULL DEFAULT 'web' AFTER user_id",
 	}
 	for column, ddl := range merchantSessionColumns {
 		if err := addColumnIfMissing(db, "merchant_sessions", column, ddl); err != nil {
@@ -2118,6 +2142,10 @@ CREATE TABLE IF NOT EXISTS user_agreement_signatures (
 		return err
 	}
 	if _, err := db.Exec(`CREATE INDEX idx_merchant_sessions_refresh_token ON merchant_sessions (refresh_token)`); err != nil && !strings.Contains(err.Error(), "Duplicate key name") {
+		return err
+	}
+	// 按端吊销（小程序解绑时作废该用户全部 miniprogram 会话）
+	if _, err := db.Exec(`CREATE INDEX idx_merchant_sessions_user_client ON merchant_sessions (user_id, client)`); err != nil && !strings.Contains(err.Error(), "Duplicate key name") {
 		return err
 	}
 	if _, err := db.Exec(`CREATE INDEX idx_merchant_users_merchant_status ON merchant_users (merchant_status)`); err != nil && !strings.Contains(err.Error(), "Duplicate key name") {
@@ -3351,9 +3379,33 @@ func (a *app) deleteSessionByRefreshToken(refreshToken string) error {
 // createMerchantSession 写入 merchant_sessions，口径同 admin_sessions（见 createSession）：
 // 日期列为 UTC 字面量，读取校验须以 time.Now().UTC() 为基准。
 func (a *app) createMerchantSession(token, refreshToken, userID string, expiresAt, refreshExpiresAt time.Time) error {
-	_, err := a.db.Exec(`INSERT INTO merchant_sessions (token, refresh_token, user_id, expires_at, refresh_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		token, refreshToken, userID, expiresAt.UTC(), refreshExpiresAt.UTC(), time.Now().UTC())
+	return a.createMerchantSessionWithClient(token, refreshToken, userID, "web", expiresAt, refreshExpiresAt)
+}
+
+// createMerchantSessionWithClient 按端写入会话（client=web / miniprogram）。
+// client 只用于审计与按端吊销，不参与权限判断。
+func (a *app) createMerchantSessionWithClient(token, refreshToken, userID, client string, expiresAt, refreshExpiresAt time.Time) error {
+	client = strings.TrimSpace(client)
+	if client == "" {
+		client = "web"
+	}
+	_, err := a.db.Exec(`INSERT INTO merchant_sessions (token, refresh_token, user_id, client, expires_at, refresh_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		token, refreshToken, userID, client, expiresAt.UTC(), refreshExpiresAt.UTC(), time.Now().UTC())
 	return err
+}
+
+// merchantSessionClientByRefreshToken 读取 refresh token 所属会话的端标识，
+// 供刷新轮换时把 client 继承到新会话（旧库无该列时返回空串，由调用方回落 web）。
+func (a *app) merchantSessionClientByRefreshToken(refreshToken string) (string, error) {
+	var client string
+	err := a.db.QueryRow(`SELECT COALESCE(client, '') FROM merchant_sessions WHERE refresh_token = ? AND revoked_at IS NULL LIMIT 1`, refreshToken).Scan(&client)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(client), nil
 }
 
 func (a *app) deleteMerchantSession(token string) error {

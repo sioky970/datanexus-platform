@@ -1,0 +1,40 @@
+.chart-demo__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16rpx 8rpx 24rpx;
+}
+
+.chart-demo__title {
+  font-size: 34rpx;
+  font-weight: 600;
+}
+
+.chart-demo__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24rpx;
+  margin-top: 24rpx;
+}
+
+.chart-demo__legend-item {
+  display: flex;
+  align-items: center;
+  font-size: 24rpx;
+  color: var(--dn-muted);
+}
+
+.chart-demo__dot {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  margin-right: 10rpx;
+}
+
+.chart-demo__dot--a {
+  background-color: var(--dn-chart-1);
+}
+
+.chart-demo__dot--b {
+  background-color: var(--dn-chart-2);
+}

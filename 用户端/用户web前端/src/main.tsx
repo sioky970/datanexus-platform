@@ -1,3 +1,7 @@
+// 测试版隔离必须是第一个副作用导入：ES 模块按 import 顺序求值，
+// 这样能保证在任何业务模块读取 localStorage 之前完成存储命名空间替换。
+// 正式版构建下该模块是空操作。
+import "./lib/test-isolation";
 import { createRoot } from "react-dom/client";
 // 字体自托管（2026-09-15）：替代 fonts.googleapis.com 外链。
 // 大陆网络访问 Google Fonts 不稳定且 <link rel=stylesheet> 会阻塞首屏，

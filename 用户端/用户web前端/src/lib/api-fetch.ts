@@ -6,6 +6,8 @@
  * 当 token 过期时自动使用 refreshToken 刷新并重试请求。
  */
 
+import { withApiPrefix } from "./build-env";
+
 export function getAuthToken(): string | null {
   return localStorage.getItem("datanexus-token");
 }
@@ -46,7 +48,7 @@ async function tryRefreshToken(): Promise<boolean> {
 
   refreshPromise = (async () => {
     try {
-      const res = await fetch("/api/auth/refresh", {
+      const res = await fetch(withApiPrefix("/api/auth/refresh"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refreshToken }),
@@ -91,7 +93,7 @@ export async function apiFetch(
   const headers = authHeaders(
     init?.headers as Record<string, string> | undefined
   );
-  let res = await fetch(url, {
+  let res = await fetch(withApiPrefix(url), {
     ...init,
     headers,
     credentials: "include",
@@ -104,7 +106,7 @@ export async function apiFetch(
       const newHeaders = authHeaders(
         init?.headers as Record<string, string> | undefined
       );
-      res = await fetch(url, {
+      res = await fetch(withApiPrefix(url), {
         ...init,
         headers: newHeaders,
         credentials: "include",

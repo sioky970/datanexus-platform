@@ -9,7 +9,7 @@
  */
 
 /** 当前客户端版本号（桌面端） */
-export const APP_VERSION = "V1-20261108-F001";
+export const APP_VERSION = "V1-20261109-F001";
 
 /** 更新日志条目类型 */
 export interface ReleaseNoteItem {
@@ -27,6 +27,15 @@ export interface ReleaseNote {
 
 /** 客户端更新日志（真实发布记录） */
 export const RELEASE_NOTES: ReleaseNote[] = [
+  {
+    version: "V1-20261109-F001",
+    date: "2026-11-09",
+    kind: "frontend",
+    items: [
+      { type: "fix", text: "采集日期切换校验改为只认日期控件（排除表格、图例、对比文案里的日期），修复流量来源、搜索核心指标等页面未真正切到「昨日」却被判定切换成功，导致该日报告使用前一天数据的问题" },
+      { type: "fix", text: "日期切换结果增加轮询等待与兜底重试：切换日期后页面异步重载不再误判，商智页面首屏未就绪导致点击落空时会整页重载后重试一次" },
+    ],
+  },
   {
     version: "V1-20261108-F001",
     date: "2026-11-08",

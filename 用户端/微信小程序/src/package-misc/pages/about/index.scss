@@ -1,0 +1,45 @@
+.about {
+  padding-top: 24rpx;
+}
+
+.about__brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 32rpx 0 48rpx;
+}
+
+.about__logo {
+  display: block;
+  width: 168rpx;
+  height: 109rpx;
+}
+
+.about__name {
+  margin-top: 24rpx;
+  font-size: 38rpx;
+  font-weight: 600;
+  letter-spacing: 4rpx;
+}
+
+.about__en {
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  letter-spacing: 8rpx;
+  text-transform: uppercase;
+  color: var(--dn-faint);
+}
+
+.about__meta {
+  padding-top: 8rpx;
+  padding-bottom: 8rpx;
+}
+
+.about__section {
+  margin-top: 40rpx;
+  padding: 0 8rpx;
+}
+
+.about__divider {
+  margin: 28rpx 0 4rpx;
+}

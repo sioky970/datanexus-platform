@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { lazy, Suspense, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
@@ -10,6 +10,10 @@ import { notifyAnalysisReanalyzeDone } from "../hooks/useOperationData";
 import { useTheme } from "@/hooks/useTheme";
 import Sidebar from "../components/Sidebar";
 import TopBar from "../components/TopBar";
+// 星图懒加载（2026-11-24）：静态 import 会因 star-map.css 的副作用整包进正式构建，
+// 正式用户白下 15KB 且永远看不到。改动态 import 后成独立 chunk，只有测试版真的渲染时才请求。
+const StarMapShell = lazy(() => import("../star-map/StarMapShell"));
+import { USE_STAR_MAP } from "../lib/build-env";
 import logoLight from "../assets/logo-horizontal.png";
 import logoDark from "../assets/logo-dark-horizontal.png";
 // import FloatingActionButton from "../components/FloatingActionButton"; // 页面已隐藏，代码保留备用
@@ -202,11 +206,13 @@ const Index = () => {
   const skipUrlSyncRef = useRef(false);
 
   // 切换页面时同步到 URL（隐藏页面自动回落默认页）
-  const setActivePage = useCallback((page: string) => {
+  // push=true 时写入历史记录（星图 → 页面），让浏览器后退能回到星图；
+  // 其余场景沿用 replace，避免侧边栏连续点击把历史记录刷满。
+  const setActivePage = useCallback((page: string, push = false) => {
     const target = HIDDEN_PAGES.has(page) ? DEFAULT_PAGE : page;
     skipUrlSyncRef.current = true;
     setActivePageState(target);
-    setSearchParams({ page: target }, { replace: true });
+    setSearchParams({ page: target }, { replace: !push });
   }, [setSearchParams]);
 
   // 仅响应浏览器前进/后退（popstate）导致的外部 URL 变化
@@ -338,15 +344,15 @@ const Index = () => {
   }, [isLoggedIn]);
 
   // ── 数据准备编排（采集入库 → AI 生成 → 页面渲染）──
-  // hasStoreData 确认为 true 后启用：ensure 幂等触发（采集回调已自动启动则直接复用；
-  // 老用户进后台发现缺行业数据/缺 AI 报告时自动补齐，即「存在采集数据但分析未完成也触发流程」）
+  // hasStoreData 确认为 true 后启用：仅轮询编排状态，不主动触发（采集与内容生成已解耦，
+  // 2026-11-10：采集入库不再自动启动编排，需要生成时由用户显式发起）
   const prepEnabled = isLoggedIn && hasStoreData === true;
   const prep = useDataPreparation(prepEnabled);
   const queryClient = useQueryClient();
 
   // AI 准备编排运行中才显示全屏过渡层（带分阶段进度条）；完成后摘除并刷新各页面数据。
-  // 2026-09-15 约定：登录/等待采集（waitingData）不再全屏遮挡，编排仅由
-  // 「每日采集入库（触发点 A）」或用户手动重试启动，running=true 才接管界面
+  // 2026-09-15 约定：登录/等待采集（waitingData）不再全屏遮挡；
+  // 2026-11-10 起编排仅由用户显式发起，running=true 才接管界面
   const showPrepOverlay = prepEnabled && prep.ready && prep.status?.running === true;
   const [dataEpoch, setDataEpoch] = useState(0);
   const overlayShownRef = useRef(false);
@@ -387,24 +393,7 @@ const Index = () => {
       setGenAllNotice("请先在任一分析页面选择店铺，再使用「一键生成全部」");
       return;
     }
-    try {
-      const claim = await apiJSON<{ allowed: boolean; message?: string }>(
-        "/api/analysis/daily-run/claim",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ shopId }),
-        }
-      );
-      if (!claim?.allowed) {
-        setGenAllState("done");
-        setGenAllNotice(claim?.message || "今日方案分析已执行，每日仅可进行一次");
-        return;
-      }
-    } catch (e: any) {
-      setGenAllNotice(e?.message || "占用今日分析额度失败，请稍后重试");
-      return;
-    }
+    // 额度与排队由后端统一作业接口原子处理（创建全量作业时占用当日额度，用完返回 42901）
     setGenAllState("running");
     setGenAllProgress({ done: 0, total: 0 });
     try {
@@ -412,7 +401,6 @@ const Index = () => {
         shopId,
         onProgress: (done, total) => setGenAllProgress({ done, total }),
         shouldAbort: () => false,
-        concurrency: 8,
       });
       notifyAnalysisReanalyzeDone();
       setDataEpoch((e) => e + 1);
@@ -430,8 +418,9 @@ const Index = () => {
         })
         .catch(() => {});
     } catch (e: any) {
+      // 42901 = 今日额度用尽（按钮转为「今日已生成」）；42902 = 排队/积压上限（可稍后重试）
       setGenAllNotice(e?.message || "方案分析失败，请稍后重试");
-      setGenAllState("idle");
+      setGenAllState(e?.code === 42901 ? "done" : "idle");
     }
   }, [genAllState, queryClient]);
 
@@ -476,9 +465,31 @@ const Index = () => {
     }
   }, [pageIds, activePage, pageIdsMatchCurrentPages, setActivePage]);
 
+  // ── 星图外壳（2026-11-24，仅测试版构建启用）──
+  // URL 无 ?page= 时进入星图首页；带 ?page=xxx 直接进页面 —— 深链、收藏、客服话术继续可用。
+  // hasStoreData === false 时不让星图接管：仍由欢迎页引导下载客户端完成首次采集。
+  const mapOpen = USE_STAR_MAP && hasStoreData !== false && !searchParams.get("page");
+
+  // 星图可见集合：null = 全部可见（与 Sidebar 的兼容口径一致，避免权限数据错配导致星图全空）
+  const visibleIds = useMemo<Set<string> | null>(() => {
+    if (!pageIds || pageIds.length === 0 || !pageIdsMatchCurrentPages) return null;
+    return new Set([
+      ...pageIds,
+      "settings",
+      "help-guide",
+      "drawing-test",
+      "client-download",
+      "solution-execution",
+    ]);
+  }, [pageIds, pageIdsMatchCurrentPages]);
+
+  // 回到星图：清掉 ?page=（push 一条历史，浏览器后退能回到刚才的页面）
+  const goMap = useCallback(() => {
+    setSearchParams({}, { replace: false });
+  }, [setSearchParams]);
+
   // Web 模式标记
   const IS_WEB = typeof window !== "undefined" && Boolean((window as any).__TAURI__?.isWeb);
-
   // 拉取商家余额（仅 Tauri 原生环境）
   const refreshBalance = useCallback(async () => {
     if (IS_WEB) return; // Web 模式跳过旧 Tauri 命令
@@ -571,6 +582,93 @@ const Index = () => {
   // 行业数据 / 市场指数 / 京东流量等分析页同样覆盖——完成首次采集后才开放浏览。
   const showWelcome = hasStoreData === false && activePage !== "settings" && activePage !== "client-download";
 
+  // 页面槽位：星图外壳与侧边栏外壳共用同一份内容，避免两套渲染逻辑漂移。
+  // key=dataEpoch：AI 数据准备完成后整体重挂载业务页面，确保各页拉取到生成后的最新数据。
+  const pageSlots = (
+    <>
+      {/* visibility 代替 display:none：避免浏览器对隐藏页面做 layout→paint 往返，消除闪烁 */}
+      <PageSlot active={pageVisible("transaction-trends")}>{pages["transaction-trends"]}</PageSlot>
+      <PageSlot active={pageVisible("channel-analysis")}>{pages["channel-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("search-traffic-analysis")}>{pages["search-traffic-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("search-quality-analysis")}>{pages["search-quality-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("keyword-value-analysis")}>{pages["keyword-value-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("keyword-strategy-analysis")}>{pages["keyword-strategy-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("reports")}>{pages.reports}</PageSlot>
+      <PageSlot active={pageVisible("industry-data")}>{pages["industry-data"]}</PageSlot>
+      <PageSlot active={pageVisible("client-download")}>{pages["client-download"]}</PageSlot>
+      <PageSlot active={pageVisible("product-copy")}>{pages["product-copy"]}</PageSlot>
+      <PageSlot active={pageVisible("market-index")}>{pages["market-index"]}</PageSlot>
+      <PageSlot active={pageVisible("jd-traffic")}>{pages["jd-traffic"]}</PageSlot>
+      <PageSlot active={pageVisible("industry-keyword-analysis")}>{pages["industry-keyword-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("help-guide")}>{pages["help-guide"]}</PageSlot>
+      {/* 页面已隐藏（HIDDEN_PAGES），代码保留备用，恢复时取消注释即可 */}
+      {/* <PageSlot active={pageVisible("upload-log")}>{pages["upload-log"]}</PageSlot> */}
+      <PageSlot active={pageVisible("drawing-test")}>{pages["drawing-test"]}</PageSlot>
+      <PageSlot active={pageVisible("report-history")}>{pages["report-history"]}</PageSlot>
+      <PageSlot active={pageVisible("sales-analysis")}>{pages["sales-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("order-analysis")}>{pages["order-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("traffic-quality")}>{pages["traffic-quality"]}</PageSlot>
+      <PageSlot active={pageVisible("channel-comparison")}>{pages["channel-comparison"]}</PageSlot>
+      <PageSlot active={pageVisible("conversion-analysis")}>{pages["conversion-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("user-behavior")}>{pages["user-behavior"]}</PageSlot>
+      <PageSlot active={pageVisible("settings")}>{pages.settings}</PageSlot>
+      {/* 新用户欢迎页：确认「无店铺数据」时接管内容区（含行业数据等分析页，完成首次采集后才开放浏览）；
+          判定为「未知」（接口失败/未授权）时不覆盖，避免把真实故障伪装成引导页 */}
+      <PageSlot active={showWelcome}>
+        <WelcomePage isDark={isDark} onNavigate={setActivePage} />
+      </PageSlot>
+      {/* 数据准备过渡层：AI 生成期间全覆盖（采集完成接棒欢迎页 / 老用户补齐缺失分析），完成后自动摘除 */}
+      {showPrepOverlay && prep.status && (
+        <div className="absolute inset-0 z-20">
+          <DataPrepOverlay isDark={isDark} status={prep.status} onRetry={prep.retry} />
+        </div>
+      )}
+      {/* 全局水印：logo + 文本（放大旋转层铺满整页，溢出部分由容器裁剪，不拦截交互） */}
+      <div className="pointer-events-none absolute inset-0 z-[1] overflow-hidden" aria-hidden="true">
+        <div className="absolute inset-0 flex flex-wrap content-start items-start justify-center gap-x-12 gap-y-10 pt-12 -rotate-12 scale-[1.25] opacity-[0.05]">
+          {Array.from({ length: 120 }).map((_, i) => (
+            <div key={i} className="flex items-center gap-2 select-none">
+              <img src={isDark ? logoDark : logoLight} alt="" className="h-6 w-auto opacity-80" draggable={false} />
+              <span className="text-lg font-semibold tracking-wider text-foreground whitespace-nowrap">
+                京策云图 DataNexus
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+
+  // ── 星图外壳（仅测试版构建走到这里）──
+  if (USE_STAR_MAP) {
+    return (
+      <Suspense fallback={<div className="h-screen w-full" style={{ background: isDark ? "#05070f" : "#16233d" }} />}>
+      <StarMapShell
+        mapOpen={mapOpen}
+        activePage={activePage}
+        pageTitle={meta.title}
+        pageSubtitle={meta.subtitle}
+        isDark={isDark}
+        userName={userInfo?.name}
+        planName={userInfo?.plan}
+        planExpired={userInfo?.planExpired}
+        planExpiredAt={userInfo?.planExpiredAt}
+        visibleIds={visibleIds}
+        genAllState={genAllState}
+        genAllProgress={genAllProgress}
+        genAllNotice={genAllNotice}
+        onGenerateAll={handleGenerateAll}
+        onOpenPage={(id: string) => setActivePage(id, true)}
+        onGoMap={goMap}
+      >
+        <div key={dataEpoch} className="absolute inset-0" style={{ zoom: fontZoom }}>
+          {pageSlots}
+        </div>
+      </StarMapShell>
+      </Suspense>
+    );
+  }
+
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background">
       {/* Sidebar */}
@@ -607,58 +705,8 @@ const Index = () => {
             {genAllNotice}
           </div>
         )}
-        {/* key=dataEpoch：AI 数据准备完成后整体重挂载业务页面，确保各页拉取到生成后的最新数据 */}
         <div key={dataEpoch} className="flex-1 min-h-0 overflow-hidden relative" style={{ zoom: fontZoom }}>
-          {/* visibility 代替 display:none：避免浏览器对隐藏页面做 layout→paint 往返，消除闪烁 */}
-          <PageSlot active={pageVisible("transaction-trends")}>{pages["transaction-trends"]}</PageSlot>
-          <PageSlot active={pageVisible("channel-analysis")}>{pages["channel-analysis"]}</PageSlot>
-          <PageSlot active={pageVisible("search-traffic-analysis")}>{pages["search-traffic-analysis"]}</PageSlot>
-          <PageSlot active={pageVisible("search-quality-analysis")}>{pages["search-quality-analysis"]}</PageSlot>
-          <PageSlot active={pageVisible("keyword-value-analysis")}>{pages["keyword-value-analysis"]}</PageSlot>
-          <PageSlot active={pageVisible("keyword-strategy-analysis")}>{pages["keyword-strategy-analysis"]}</PageSlot>
-          <PageSlot active={pageVisible("reports")}>{pages.reports}</PageSlot>
-          <PageSlot active={pageVisible("industry-data")}>{pages["industry-data"]}</PageSlot>
-          <PageSlot active={pageVisible("client-download")}>{pages["client-download"]}</PageSlot>
-          <PageSlot active={pageVisible("product-copy")}>{pages["product-copy"]}</PageSlot>
-          <PageSlot active={pageVisible("market-index")}>{pages["market-index"]}</PageSlot>
-          <PageSlot active={pageVisible("jd-traffic")}>{pages["jd-traffic"]}</PageSlot>
-          <PageSlot active={pageVisible("industry-keyword-analysis")}>{pages["industry-keyword-analysis"]}</PageSlot>
-          <PageSlot active={pageVisible("help-guide")}>{pages["help-guide"]}</PageSlot>
-          {/* 页面已隐藏（HIDDEN_PAGES），代码保留备用，恢复时取消注释即可 */}
-          {/* <PageSlot active={pageVisible("upload-log")}>{pages["upload-log"]}</PageSlot> */}
-          <PageSlot active={pageVisible("drawing-test")}>{pages["drawing-test"]}</PageSlot>
-          <PageSlot active={pageVisible("report-history")}>{pages["report-history"]}</PageSlot>
-          <PageSlot active={pageVisible("sales-analysis")}>{pages["sales-analysis"]}</PageSlot>
-          <PageSlot active={pageVisible("order-analysis")}>{pages["order-analysis"]}</PageSlot>
-          <PageSlot active={pageVisible("traffic-quality")}>{pages["traffic-quality"]}</PageSlot>
-          <PageSlot active={pageVisible("channel-comparison")}>{pages["channel-comparison"]}</PageSlot>
-          <PageSlot active={pageVisible("conversion-analysis")}>{pages["conversion-analysis"]}</PageSlot>
-          <PageSlot active={pageVisible("user-behavior")}>{pages["user-behavior"]}</PageSlot>
-          <PageSlot active={pageVisible("settings")}>{pages.settings}</PageSlot>
-          {/* 新用户欢迎页：确认「无店铺数据」时接管内容区（含行业数据等分析页，完成首次采集后才开放浏览）；
-              判定为「未知」（接口失败/未授权）时不覆盖，避免把真实故障伪装成引导页 */}
-          <PageSlot active={showWelcome}>
-            <WelcomePage isDark={isDark} onNavigate={setActivePage} />
-          </PageSlot>
-          {/* 数据准备过渡层：AI 生成期间全覆盖（采集完成接棒欢迎页 / 老用户补齐缺失分析），完成后自动摘除 */}
-          {showPrepOverlay && prep.status && (
-            <div className="absolute inset-0 z-20">
-              <DataPrepOverlay isDark={isDark} status={prep.status} onRetry={prep.retry} />
-            </div>
-          )}
-          {/* 全局水印：logo + 文本（放大旋转层铺满整页，溢出部分由容器裁剪，不拦截交互） */}
-          <div className="pointer-events-none absolute inset-0 z-[1] overflow-hidden" aria-hidden="true">
-            <div className="absolute inset-0 flex flex-wrap content-start items-start justify-center gap-x-12 gap-y-10 pt-12 -rotate-12 scale-[1.25] opacity-[0.05]">
-              {Array.from({ length: 120 }).map((_, i) => (
-                <div key={i} className="flex items-center gap-2 select-none">
-                  <img src={isDark ? logoDark : logoLight} alt="" className="h-6 w-auto opacity-80" draggable={false} />
-                  <span className="text-lg font-semibold tracking-wider text-foreground whitespace-nowrap">
-                    京策云图 DataNexus
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+          {pageSlots}
         </div>
       </div>
 

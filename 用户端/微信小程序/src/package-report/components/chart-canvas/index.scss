@@ -1,0 +1,17 @@
+.chart {
+  width: 100%;
+}
+
+.chart__canvas {
+  width: 100%;
+}
+
+.chart__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dn-muted);
+  font-size: 24rpx;
+  background-color: var(--dn-surface-2);
+  border-radius: 12rpx;
+}

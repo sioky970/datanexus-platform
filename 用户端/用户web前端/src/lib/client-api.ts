@@ -53,14 +53,6 @@ export function formatClientLastSeen(lastSeen?: string | null): string {
   if (!lastSeen) return "";
   const d = new Date(lastSeen);
   if (isNaN(d.getTime())) return lastSeen;
-  const now = new Date().getTime();
-  const diffMin = Math.round((now - d.getTime()) / 60000);
-  if (diffMin < 1) return "刚刚";
-  if (diffMin < 60) return `${diffMin} 分钟前`;
-  const diffHour = Math.round(diffMin / 60);
-  if (diffHour < 24) return `${diffHour} 小时前`;
-  const diffDay = Math.round(diffHour / 24);
-  if (diffDay < 7) return `${diffDay} 天前`;
   return formatDateTime(d);
 }
 

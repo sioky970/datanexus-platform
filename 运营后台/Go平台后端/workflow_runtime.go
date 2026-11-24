@@ -2184,6 +2184,10 @@ func (a *app) executeAIReportWriter(ctx context.Context, execCtx *workflowExecut
 			channelText,
 		)
 
+		// 篇幅硬约束（2026-11-24 提速）：system prompt 末尾的规范在长上下文下容易被稀释，
+		// 这里在 user 消息最尾部再压一道，实测可把输出从 1.5 万 token 降到 3 千量级。
+		userPrompt = userPrompt + reportLengthGuardPrompt
+
 		payload := aiExecuteInput{
 			RequestID:      fmt.Sprintf("wfreport_%s_%s", execCtx.RunID, node.Code),
 			ClientType:     "workflow",
@@ -3568,7 +3572,11 @@ func (a *app) buildFlowDailyFactsText(merchantID, shopID string) string {
 	// 避免只对比更早日期或虚构「最新日明细缺失」。
 	sb.WriteString("\n其中最新采集日为 ")
 	sb.WriteString(latest)
-	sb.WriteString("，所有按日期对比的表格都必须把该日作为一列纳入对比，严禁遗漏该日或声称该日数据缺失。")
+	sb.WriteString("，所有按日期对比的表格都必须把该日作为一列纳入对比，严禁遗漏该日或声称该日数据缺失。" +
+		"第②段列出的每一个采集日也都是有效采集日：按日期展开的表格必须逐日列出这些日期，" +
+		"不得因为个别指标为空就整行/整列省略某一天；某指标当日确实未采集到时不要输出该指标，" +
+		"严禁用「—」「-」「/」等占位符占用单元格（本报告任何位置都不允许出现占位数据）。" +
+		"严禁把同行对比值（同行/同级/均值）当成本店数值引用。")
 
 	sb.WriteString("\n\n【一、最新采集日完整明细（")
 	sb.WriteString(latest)
@@ -3584,13 +3592,13 @@ func (a *app) buildFlowDailyFactsText(merchantID, shopID string) string {
 	if agg := flowDailyAggregateSection(days, latest, flowDailyAggBytes); agg != "" {
 		sb.WriteString("\n【三、渠道 × 指标聚合表】\n")
 		sb.WriteString("口径：数值为采集原文渠道明细的确定性聚合；环比优先取采集原文环比，缺失时按上一可用采集日计算；" +
-			"均值为窗口内可用采集日均值，括号内 N 为参与计算的采集日数（N=1 时该均值等同于最新值快照，趋势不可判定，显示为 —）。\n")
+			"均值为窗口内可用采集日均值，括号内 N 为参与计算的采集日数（N=1 时该均值等同于最新值快照，趋势不可判定，显示为「样本不足」）。\n")
 		sb.WriteString(agg)
 	}
 	if store := flowDailyStoreAggregateSection(days, latest, flowDailyStoreAggBytes); store != "" {
 		sb.WriteString("\n【四、店铺核心指标 × 多日聚合表（跨全量采集日的确定性聚合，用于跨月视角）】\n")
 		sb.WriteString("口径：数值取自各采集日的核心指标；环比为最新采集日相对上一可用采集日；" +
-			"均值为窗口内可用采集日均值，括号内 N 为参与计算的采集日数（N=1 时该均值等同于最新值快照，趋势不可判定，显示为 —）。\n")
+			"均值为窗口内可用采集日均值，括号内 N 为参与计算的采集日数（N=1 时该均值等同于最新值快照，趋势不可判定，显示为「样本不足」）。\n")
 		sb.WriteString(store)
 	}
 	if events := flowDailyEventSection(days, latest, flowDailyEventBytes); events != "" {
@@ -3749,25 +3757,15 @@ func flowDailyGroups(structured map[string]interface{}) []flowFactGroup {
 	return groups
 }
 
-// flowDailyCoreItems 从「流量概况 / 核心指标 / 交易概况」分组中摘取核心指标（含单位与数值）。
+// flowDailyCoreItems 摘取当日店铺核心指标（含单位与数值）。
+//
+// 指标分散在多个归类分组里（交易类在「经营概览 / 核心经营指标 / 交易概况」，
+// 曝光类在「流量概况」），必须跨组按优先级汇总；只取单一分组会让多数采集日的
+// 成交金额、成交单量、转化率取空，报告按日期展开时该日显示为空。
 func flowDailyCoreItems(groups []flowFactGroup) []flowDailyCoreItem {
-	src := findFlowGroup(groups, "流量概况")
-	if src == nil {
-		src = findFlowGroup(groups, "核心指标")
-	}
-	if src == nil {
-		src = findFlowGroup(groups, "交易概况")
-	}
-	if src == nil {
+	srcItems := flowCoreItemsFromGroups(groups)
+	if len(srcItems) == 0 {
 		return nil
-	}
-	// 渠道明细（如「搜索｜引入成交金额」）不能被包含匹配当成本店核心指标，先剔除
-	srcItems := make([]flowFactItem, 0, len(src.Items))
-	for _, it := range src.Items {
-		if strings.Contains(it.Name, "｜") || strings.Contains(it.Name, "|") {
-			continue
-		}
-		srcItems = append(srcItems, it)
 	}
 	items := make([]flowDailyCoreItem, 0, flowDailyCorePerDay)
 	seen := map[string]bool{}
@@ -4275,7 +4273,7 @@ func flowDailyAggChannelChunk(ac *flowDailyAggChannel, label, latest, cut7, cut3
 		if last.date != latest {
 			latestCell += "(" + last.date + ")"
 		}
-		cmpCell := "—"
+		cmpCell := "样本不足"
 		if last.hasCmp {
 			cmpCell = fmt.Sprintf("%+.1f%%", last.cmp*100)
 		} else if len(points) >= 2 && points[len(points)-2].val != 0 {
@@ -4283,7 +4281,7 @@ func flowDailyAggChannelChunk(ac *flowDailyAggChannel, label, latest, cut7, cut3
 			cmpCell = fmt.Sprintf("%+.1f%%", (last.val-prev)/prev*100)
 		}
 		// 均值一律标注样本量 N，避免「单日快照」被读成「长期稳定水平」
-		avg7Cell, avg30Cell := "—", "—"
+		avg7Cell, avg30Cell := "样本不足", "样本不足"
 		avg7, n7, has7 := flowDailyAggAvg(points, cut7)
 		if has7 {
 			avg7Cell = formatFlowDailyAggValue(metric, avg7, true) + fmt.Sprintf("(N=%d)", n7)
@@ -4292,8 +4290,8 @@ func flowDailyAggChannelChunk(ac *flowDailyAggChannel, label, latest, cut7, cut3
 			avg30Cell = formatFlowDailyAggValue(metric, avg30, true) + fmt.Sprintf("(N=%d)", n30)
 		}
 		// 趋势至少需要 2 个数据点：单点时最新值与均值必然相等，输出「→」会被读成
-		// 「长期平稳」，故用「—」表示不可判定。
-		trend := "—"
+		// 「长期平稳」，故用「样本不足」表示不可判定。
+		trend := "样本不足"
 		if has7 && n7 >= 2 && avg7 != 0 {
 			delta := (last.val - avg7) / avg7
 			trend = "→"
@@ -4420,7 +4418,7 @@ func flowDailyStoreAggChunk(metric string, points []flowDailyAggPoint, latest, c
 		// 最新采集日缺该指标时标明实际取值日，避免 AI 误当作最新日数值
 		latestCell += "(" + last.date + ")"
 	}
-	avg7Cell, avg30Cell, avg90Cell := "—", "—", "—"
+	avg7Cell, avg30Cell, avg90Cell := "样本不足", "样本不足", "样本不足"
 	avg7, n7, has7 := flowDailyAggAvg(points, cut7)
 	if has7 {
 		avg7Cell = formatFlowDailyCoreValue(metric, avg7) + fmt.Sprintf("(N=%d)", n7)
@@ -4432,14 +4430,14 @@ func flowDailyStoreAggChunk(metric string, points []flowDailyAggPoint, latest, c
 		avg90Cell = formatFlowDailyCoreValue(metric, avg90) + fmt.Sprintf("(N=%d)", n90)
 	}
 	// 环比取「最新 vs 上一可用采集日」，不做跨缺口外推
-	cmpCell := "—"
+	cmpCell := "样本不足"
 	if len(points) >= 2 {
 		if prev := points[len(points)-2]; prev.val != 0 {
 			cmpCell = fmt.Sprintf("%+.1f%%", (last.val-prev.val)/prev.val*100)
 		}
 	}
 	// 趋势至少需 2 个数据点：单点时最新值与均值必然相等，输出「→」会被读成「长期平稳」
-	trend := "—"
+	trend := "样本不足"
 	if has7 && n7 >= 2 && avg7 != 0 {
 		delta := (last.val - avg7) / avg7
 		trend = "→"

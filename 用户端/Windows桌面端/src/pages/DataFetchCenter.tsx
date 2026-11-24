@@ -609,7 +609,7 @@ const DataFetchCenter = () => {
           ? lastRun.ok
             ? `采集完成：${lastRun.result?.date || ""} 成功 ${lastRun.result?.pageSuccess ?? 0}/${lastRun.result?.pageTotal ?? 0} 页，已自动上传平台`
             : `采集失败：${lastRun.error || "未知错误"}`
-          : "采集完成后自动上传平台，分析结果请在网页端查看",
+          : "采集完成后自动上传平台；分析内容需在「分析生成」页手动发起",
         state: resultDone ? (lastRun?.ok ? "done" : "error") : "pending",
       },
     ];

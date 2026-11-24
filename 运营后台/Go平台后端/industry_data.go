@@ -39,52 +39,52 @@ type userIndustryBinding struct {
 }
 
 type industryDailyData struct {
-	ID                      string          `json:"id"`
-	IndustryCode            string          `json:"industryCode"`
-	DataDate                string          `json:"dataDate"`
-	MetricsJSON             json.RawMessage `json:"metricsJson"`
-	ChartsJSON              json.RawMessage `json:"chartsJson"`
-	DataListsJSON           json.RawMessage `json:"dataListsJson"`
-	HistorySummaryText      string          `json:"historySummaryText"`
-	NewsText                string          `json:"newsText"`
-	AdviceJSON              json.RawMessage `json:"adviceJson"`
-	ProductAnalysisJSON     json.RawMessage `json:"productAnalysisJson"`
-	AdPlanJSON              json.RawMessage `json:"adPlanJson"`
-	UserPersonaJSON         json.RawMessage `json:"userPersonaJson"`
-	CompetitorAnalysisJSON  json.RawMessage `json:"competitorAnalysisJson"`
-	PolicyComplianceJSON    json.RawMessage `json:"policyComplianceJson"`
-	FinancialAnalysisJSON   json.RawMessage `json:"financialAnalysisJson"`
-	AfterSalesServiceJSON   json.RawMessage `json:"afterSalesServiceJson"`
-	RegionalAnalysisJSON    json.RawMessage `json:"regionalAnalysisJson"`
-	ExtraSectionsJSON       json.RawMessage `json:"extraSectionsJson"`
-	Summary                 string          `json:"summary"`
-	TrendJudgment           string          `json:"trendJudgment"`
-	RiskWarningText         string          `json:"riskWarningText"`
-	GeneratedByUserID       string          `json:"generatedByUserId"`
-	GeneratedByMerchantID   string          `json:"generatedByMerchantId"`
-	ModelName               string          `json:"modelName"`
-	ModelPreset             string          `json:"modelPreset"`
-	PromptTokens            int             `json:"promptTokens"`
-	CompletionTokens        int             `json:"completionTokens"`
-	TotalTokens             int             `json:"totalTokens"`
-	EstimatedCost           string          `json:"estimatedCost"`
-	GenerateStatus          string          `json:"generateStatus"`
-	ErrorMessage            string          `json:"errorMessage"`
-	GeneratedAt             string          `json:"generatedAt"`
+	ID                     string          `json:"id"`
+	IndustryCode           string          `json:"industryCode"`
+	DataDate               string          `json:"dataDate"`
+	MetricsJSON            json.RawMessage `json:"metricsJson"`
+	ChartsJSON             json.RawMessage `json:"chartsJson"`
+	DataListsJSON          json.RawMessage `json:"dataListsJson"`
+	HistorySummaryText     string          `json:"historySummaryText"`
+	NewsText               string          `json:"newsText"`
+	AdviceJSON             json.RawMessage `json:"adviceJson"`
+	ProductAnalysisJSON    json.RawMessage `json:"productAnalysisJson"`
+	AdPlanJSON             json.RawMessage `json:"adPlanJson"`
+	UserPersonaJSON        json.RawMessage `json:"userPersonaJson"`
+	CompetitorAnalysisJSON json.RawMessage `json:"competitorAnalysisJson"`
+	PolicyComplianceJSON   json.RawMessage `json:"policyComplianceJson"`
+	FinancialAnalysisJSON  json.RawMessage `json:"financialAnalysisJson"`
+	AfterSalesServiceJSON  json.RawMessage `json:"afterSalesServiceJson"`
+	RegionalAnalysisJSON   json.RawMessage `json:"regionalAnalysisJson"`
+	ExtraSectionsJSON      json.RawMessage `json:"extraSectionsJson"`
+	Summary                string          `json:"summary"`
+	TrendJudgment          string          `json:"trendJudgment"`
+	RiskWarningText        string          `json:"riskWarningText"`
+	GeneratedByUserID      string          `json:"generatedByUserId"`
+	GeneratedByMerchantID  string          `json:"generatedByMerchantId"`
+	ModelName              string          `json:"modelName"`
+	ModelPreset            string          `json:"modelPreset"`
+	PromptTokens           int             `json:"promptTokens"`
+	CompletionTokens       int             `json:"completionTokens"`
+	TotalTokens            int             `json:"totalTokens"`
+	EstimatedCost          string          `json:"estimatedCost"`
+	GenerateStatus         string          `json:"generateStatus"`
+	ErrorMessage           string          `json:"errorMessage"`
+	GeneratedAt            string          `json:"generatedAt"`
 }
 
 type userIndustryDailyRequest struct {
-	ID           string `json:"id"`
-	UserID       string `json:"userId"`
-	MerchantID   string `json:"merchantId"`
-	IndustryCode string `json:"industryCode"`
-	RequestDate  string `json:"requestDate"`
-	DataID       string `json:"dataId"`
-	IsGenerator  int    `json:"isGenerator"`
-	TokensUsed   int    `json:"tokensUsed"`
+	ID            string `json:"id"`
+	UserID        string `json:"userId"`
+	MerchantID    string `json:"merchantId"`
+	IndustryCode  string `json:"industryCode"`
+	RequestDate   string `json:"requestDate"`
+	DataID        string `json:"dataId"`
+	IsGenerator   int    `json:"isGenerator"`
+	TokensUsed    int    `json:"tokensUsed"`
 	EstimatedCost string `json:"estimatedCost"`
-	Charged      int    `json:"charged"`
-	RequestedAt  string `json:"requestedAt"`
+	Charged       int    `json:"charged"`
+	RequestedAt   string `json:"requestedAt"`
 }
 
 // ===== 系统提示词（十一大章节） =====
@@ -436,6 +436,41 @@ func (a *app) upsertIndustryDailyData(d industryDailyData) error {
 		d.PromptTokens, d.CompletionTokens, d.TotalTokens, d.EstimatedCost,
 		d.GenerateStatus, d.ErrorMessage, d.GeneratedAt)
 	return err
+}
+
+// claimIndustryGeneration 以数据库状态为准的「生成权」原子占位（首次生成 / 失败重试共用）。
+//
+// 返回数据库真实主键 realID 与本次是否抢到生成权 claimed：
+//   - 插入新记录：affected=1 → claimed=true
+//   - 命中唯一键 uk_user_industry_date 且原状态不是 generating/succeeded（如 failed/空）：affected=2 → claimed=true
+//   - 原状态已是 generating/succeeded：affected=0 → claimed=false（调用方复用 realID，不再启动第二个 goroutine）
+//
+// ⚠️ ON DUPLICATE KEY UPDATE 不会改写主键 id，所以必须回读真实主键：否则后续状态回写会用内存里的
+// 新 id 命中 0 行且不报错，记录会永久停在 generating（2026-11-12 线上问题根因）。
+// 判定完全依赖数据库状态，多进程 / 重启后依旧有效。
+func (a *app) claimIndustryGeneration(userID, merchantID, industryCode, dataDate, desiredID, now string) (string, bool, error) {
+	res, err := a.db.Exec(`INSERT INTO industry_daily_data
+		(id, industry_code, data_date, generate_status, generated_by_user_id, generated_by_merchant_id, generated_at)
+		VALUES (?, ?, ?, 'generating', ?, ?, ?)
+		ON DUPLICATE KEY UPDATE
+			error_message = IF(generate_status IN ('generating','succeeded'), error_message, ''),
+			generated_at = IF(generate_status IN ('generating','succeeded'), generated_at, VALUES(generated_at)),
+			generated_by_user_id = VALUES(generated_by_user_id),
+			generated_by_merchant_id = VALUES(generated_by_merchant_id),
+			generate_status = IF(generate_status IN ('generating','succeeded'), generate_status, 'generating')`,
+		desiredID, industryCode, dataDate, userID, merchantID, now)
+	if err != nil {
+		return "", false, err
+	}
+	affected, _ := res.RowsAffected()
+	row, err := a.getIndustryDailyData(userID, industryCode, dataDate)
+	if err != nil {
+		return "", false, err
+	}
+	if row == nil {
+		return "", false, nil
+	}
+	return row.ID, affected > 0, nil
 }
 
 func (a *app) getUserIndustryDailyRequest(userID, industryCode, requestDate string) (*userIndustryDailyRequest, error) {
@@ -1109,7 +1144,7 @@ func (a *app) fetchPriorProductContext(userID, industryCode string, limitDays in
 // fetchCollectedProductContext 提取该商户最近一次采集日报（flow_daily）中的真实商品行，
 // 供「热门选品深度分析」等选品/竞品章节基于真实采集商品生成（而非往期生成结果或 AI 虚构）。
 // 数据来源：flow_daily 各页面 structured.dataGroups 中 group 名含「品牌/商品」的数据组
-//（如商智「品牌力度分析-行业品牌榜」，含真实商品标题/SKU/在售价/访问指标）。
+// （如商智「品牌力度分析-行业品牌榜」，含真实商品标题/SKU/在售价/访问指标）。
 // 返回可读文本；无可解析商品行时返回空字符串。
 func (a *app) fetchCollectedProductContext(merchantID string) string {
 	if merchantID == "" {
@@ -1129,7 +1164,7 @@ func (a *app) fetchCollectedProductContext(merchantID string) string {
 
 	var flow struct {
 		Pages []struct {
-			PageType string `json:"pageType"`
+			PageType   string `json:"pageType"`
 			Structured *struct {
 				DataGroups []struct {
 					Group string `json:"group"`
@@ -1309,11 +1344,11 @@ func (a *app) handleIndustryBind(w http.ResponseWriter, r *http.Request, user *m
 			BoundAt:      now,
 		}
 		writeSuccess(w, map[string]interface{}{
-			"binding":     binding,
-			"switched":    true,
-			"cacheReset":  true,
-			"resetDate":   today,
-			"message":     "行业已切换，当日数据缓存已重置，可重新生成报告",
+			"binding":    binding,
+			"switched":   true,
+			"cacheReset": true,
+			"resetDate":  today,
+			"message":    "行业已切换，当日数据缓存已重置，可重新生成报告",
 		})
 		return
 	}
@@ -1452,9 +1487,8 @@ func (a *app) handleIndustrySetSubIndustry(w http.ResponseWriter, r *http.Reques
 	writeSuccess(w, map[string]interface{}{"binding": existing})
 }
 
-
 // kickoffIndustryRegenerate 全类目权限用户「刷新今日数据」：强制全量覆盖重新生成今日行业数据
-//（流式 7 批 + SSE），并联动重建市场指数、清除关键词缓存；不重复扣当日额度。
+// （流式 7 批 + SSE），并联动重建市场指数、清除关键词缓存；不重复扣当日额度。
 func (a *app) kickoffIndustryRegenerate(d *industryDailyData, binding *userIndustryBinding, user *merchantUser, dataDate string) {
 	a.updateIndustryDataStatus(d.ID, "generating", "")
 	log.Printf("[industry_generate] 全类目权限用户 %s 触发重新生成 dataID=%s industry=%s date=%s", user.ID, d.ID, binding.IndustryCode, dataDate)
@@ -1495,6 +1529,7 @@ func (a *app) handleIndustryDataGenerate(w http.ResponseWriter, r *http.Request,
 	binding = a.effectiveIndustryBinding(binding)
 
 	dataDate := cstNow().Format("2006-01-02")
+	now := time.Now().UTC().Format("2006-01-02 15:04:05")
 
 	// ① 查该用户当日是否已调用过（计费判断）
 	userReq, err := a.getUserIndustryDailyRequest(user.ID, binding.IndustryCode, dataDate)
@@ -1538,14 +1573,35 @@ func (a *app) handleIndustryDataGenerate(w http.ResponseWriter, r *http.Request,
 		}
 		// 数据生成失败 → 允许用户重新触发（不重复扣额度，因为用户当日已扣过）
 		if data != nil && data.GenerateStatus == "failed" {
-			a.updateIndustryDataStatus(userReq.DataID, "generating", "")
-			go a.generateIndustryDataAsync(userReq.DataID, binding, user, dataDate)
+			// 生成权以数据库状态为准抢占：并发/多端重复触发时只有一个请求能拿到 claimed=true。
+			realID, claimed, cerr := a.claimIndustryGeneration(user.ID, user.MerchantID, binding.IndustryCode, dataDate, data.ID, now)
+			if cerr != nil {
+				log.Printf("[industry_generate] 抢占重新生成权失败：%v", cerr)
+				writeError(w, http.StatusInternalServerError, "存储失败", 50001)
+				return
+			}
+			if realID == "" {
+				realID = data.ID
+			}
+			if !claimed {
+				// 已有并发任务抢到生成权 → 直接复用，不再启动第二个 goroutine。
+				writeSuccess(w, map[string]interface{}{
+					"data":        nil,
+					"status":      "generating",
+					"charged":     false,
+					"isGenerator": true,
+					"dataId":      realID,
+					"message":     "已有生成任务进行中，请稍候",
+				})
+				return
+			}
+			go a.generateIndustryDataAsync(realID, binding, user, dataDate)
 			writeSuccess(w, map[string]interface{}{
 				"data":        nil,
 				"status":      "generating",
 				"charged":     false, // 不再重复扣额度
 				"isGenerator": true,
-				"dataId":      userReq.DataID,
+				"dataId":      realID,
 				"message":     "正在重新生成行业数据，请稍候",
 			})
 			return
@@ -1584,8 +1640,6 @@ func (a *app) handleIndustryDataGenerate(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusInternalServerError, "查询失败", 50001)
 		return
 	}
-
-	now := time.Now().UTC().Format("2006-01-02 15:04:05")
 
 	if existing != nil && existing.GenerateStatus == "succeeded" {
 		// 已有本人当日数据
@@ -1635,20 +1689,32 @@ func (a *app) handleIndustryDataGenerate(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	dataID, _ := industryID()
-	generatingRecord := industryDailyData{
-		ID:                    dataID,
-		IndustryCode:          binding.IndustryCode,
-		DataDate:              dataDate,
-		GenerateStatus:        "generating",
-		GeneratedByUserID:     user.ID,
-		GeneratedByMerchantID: user.MerchantID,
-		GeneratedAt:           now,
-	}
-	if err := a.upsertIndustryDailyData(generatingRecord); err != nil {
-		log.Printf("[industry_generate] 插入generating记录失败：%v", err)
+	// 生成权原子占位（以数据库唯一键 + 状态为准）：命中唯一键时回读真实主键，
+	// 后续所有状态回写都用 realID，避免「内存新 id 命中 0 行」导致记录永久停在 generating。
+	realID, claimed, cerr := a.claimIndustryGeneration(user.ID, user.MerchantID, binding.IndustryCode, dataDate, dataID, now)
+	if cerr != nil {
+		log.Printf("[industry_generate] 抢占生成权失败：%v", cerr)
 		writeError(w, http.StatusInternalServerError, "存储失败", 50001)
 		return
 	}
+	if realID == "" {
+		log.Printf("[industry_generate] 抢占生成权后回读记录为空，降级使用内存 id=%s", dataID)
+		realID = dataID
+	}
+	if !claimed {
+		// 并发重复触发（双击 / 多端 / 自动+手动叠加）：已有生成任务，直接复用，不再新建。
+		a.recordUserIndustryRequest(user, binding, dataDate, realID, true, 0, "0")
+		writeSuccess(w, map[string]interface{}{
+			"data":        nil,
+			"status":      "generating",
+			"charged":     false,
+			"isGenerator": true,
+			"dataId":      realID,
+			"message":     "已有生成任务进行中，请稍候",
+		})
+		return
+	}
+	dataID = realID
 
 	// 记录用户调用（作为生成者，预扣额度）
 	a.recordUserIndustryRequest(user, binding, dataDate, dataID, true, 0, "0")
@@ -1688,11 +1754,33 @@ func (a *app) recordUserIndustryRequest(user *merchantUser, binding *userIndustr
 	}
 }
 
-// updateIndustryDataStatus 更新行业数据生成状态（用于失败标记）
+// updateIndustryDataStatus 更新行业数据生成状态。
+// 失败态统一走 markIndustryDataFailed：只允许 generating → failed，避免并发下把已完成结果覆盖成 failed。
 func (a *app) updateIndustryDataStatus(dataID, status, errMsg string) {
-	_, err := a.db.Exec(`UPDATE industry_daily_data SET generate_status = ?, error_message = ? WHERE id = ?`, status, errMsg, dataID)
+	if status == "failed" {
+		a.markIndustryDataFailed(dataID, errMsg)
+		return
+	}
+	res, err := a.db.Exec(`UPDATE industry_daily_data SET generate_status = ?, error_message = ? WHERE id = ?`, status, errMsg, dataID)
 	if err != nil {
 		log.Printf("[industry_async] 更新状态失败：%v", err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		log.Printf("[industry_async] 告警：dataID=%s 状态更新为 %s 时影响 0 行（记录不存在或状态未变化）", dataID, status)
+	}
+}
+
+// markIndustryDataFailed 仅把仍处于 generating 的记录置为 failed（原子守卫），
+// 影响 0 行时打告警日志，避免状态回写静默失败、记录永久停在 generating。
+func (a *app) markIndustryDataFailed(dataID, errMsg string) {
+	res, err := a.db.Exec(`UPDATE industry_daily_data SET generate_status = 'failed', error_message = ? WHERE id = ? AND generate_status = 'generating'`, errMsg, dataID)
+	if err != nil {
+		log.Printf("[industry_async] 置失败状态出错 dataID=%s：%v", dataID, err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		log.Printf("[industry_async] 告警：dataID=%s 置为 failed 未生效（当前状态已不是 generating），已忽略本次写入", dataID)
 	}
 }
 
@@ -1727,6 +1815,81 @@ func (a *app) cleanupStaleIndustryGenerating() {
 	}
 }
 
+// startIndustryZombieSweeper 运行期僵尸巡检（启动清理之外的第二道保险，每分钟扫描一次）。
+// 生成 goroutine 不跨进程存活，异常/竞态下可能留下 generating 记录无人收口，
+// 前端 SSE 与轮询就会一直等待。这里按「记录维度」扫描：内存中既无生成锁、也无批次标记、
+// 且已超过 industryZombieThreshold 仍未完成的 generating 记录，自动置 failed 并写可读原因。
+func (a *app) startIndustryZombieSweeper(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				a.sweepIndustryZombies()
+			}
+		}
+	}()
+}
+
+// industryZombieThreshold 判定僵尸的静默阈值；远大于单批 AI 调用的超时时间，避免误杀正常批次。
+const industryZombieThreshold = 10 * time.Minute
+
+func (a *app) sweepIndustryZombies() {
+	rows, err := a.db.Query(`SELECT id, COALESCE(generated_at, '') FROM industry_daily_data WHERE generate_status = 'generating'`)
+	if err != nil {
+		log.Printf("[industry_async] 僵尸巡检查询失败：%v", err)
+		return
+	}
+	defer rows.Close()
+	type zombieRow struct{ id, generatedAt string }
+	var list []zombieRow
+	for rows.Next() {
+		var z zombieRow
+		if err := rows.Scan(&z.id, &z.generatedAt); err != nil {
+			continue
+		}
+		list = append(list, z)
+	}
+	for _, z := range list {
+		// 内存中仍有生成锁 / 批次标记 / 刚启动的协程 → 正在正常生成，跳过（不误杀）。
+		if _, ok := a.industryGenLocks.Load(z.id); ok {
+			continue
+		}
+		if _, ok := a.industryGenMarkers.Load(z.id); ok {
+			continue
+		}
+		if v, ok := a.industryGenStartedAt.Load(z.id); ok {
+			if started, _ := v.(time.Time); time.Since(started) < industryZombieThreshold {
+				continue
+			}
+		}
+		if startedAt, err := parseMySQLDatetimeUTC(z.generatedAt); err == nil {
+			if time.Since(startedAt) < industryZombieThreshold {
+				continue
+			}
+		}
+		log.Printf("[industry_async] 僵尸巡检：dataID=%s 无生成协程且长时间无进度，自动置为 failed", z.id)
+		a.markIndustryDataFailed(z.id, "生成任务已中断（长时间无进度），请重新生成")
+	}
+}
+
+// parseMySQLDatetimeUTC 兼容 "2006-01-02 15:04:05" 与 RFC3339 两种落库格式。
+func parseMySQLDatetimeUTC(s string) (time.Time, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return time.Time{}, fmt.Errorf("empty datetime")
+	}
+	s = strings.Replace(s, "T", " ", 1)
+	s = strings.TrimSuffix(s, "Z")
+	if len(s) > 19 {
+		s = s[:19]
+	}
+	return time.ParseInLocation("2006-01-02 15:04:05", s, time.UTC)
+}
+
 // generateIndustryDataAsync 后台异步调用 DeepSeek 生成行业数据（不阻塞 HTTP 响应）。
 //
 // 流式传输实现（详见《行业数据流式传输实现方案.md》）：
@@ -1744,6 +1907,10 @@ func (a *app) generateIndustryDataAsync(dataID string, binding *userIndustryBind
 		return
 	}
 	defer a.industryGenLocks.Delete(dataID)
+
+	// 记录本次生成协程启动时间：运行期僵尸巡检据此跳过「刚启动、尚未写入批次标记」的窗口。
+	a.industryGenStartedAt.Store(dataID, time.Now())
+	defer a.industryGenStartedAt.Delete(dataID)
 
 	// 生成结束（含 panic）后清除当前批次标记；SSE 重连不再补发 batch_start
 	defer a.industryGenMarkers.Delete(dataID)
@@ -1977,11 +2144,11 @@ func (a *app) processIndustryBatch(batch industryBatch, dataID string, binding *
 	}
 	reqID, _ := randomToken(8)
 	payload := aiExecuteInput{
-		RequestID:      dataID + "_b" + fmt.Sprintf("%d", batch.Index) + "_" + reqID,
-		ClientType:     "web",
-		BizModule:      "industry_data",
-		BizID:          dataID,
-		ModelPreset:    "report_standard",
+		RequestID:   dataID + "_b" + fmt.Sprintf("%d", batch.Index) + "_" + reqID,
+		ClientType:  "web",
+		BizModule:   "industry_data",
+		BizID:       dataID,
+		ModelPreset: "report_standard",
 		Messages: []aiMessage{
 			{Role: "system", Content: industryBatchPrompt(batch)},
 			{Role: "user", Content: batchUserPrompt},
@@ -2017,7 +2184,7 @@ func (a *app) processIndustryBatch(batch industryBatch, dataID string, binding *
 	}
 
 	// ④ 调用 DeepSeek（流式）。正常单批生成 1-3 分钟；
-// 加 10 分钟硬超时防「中继/模型侧悬挂导致 goroutine 永久卡死、任务锁被占」，超时即返回错误。
+	// 加 10 分钟硬超时防「中继/模型侧悬挂导致 goroutine 永久卡死、任务锁被占」，超时即返回错误。
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	outcome, err := a.executeMerchantAIPresetStreaming(ctx, user, payload, onChunk)
@@ -2160,7 +2327,7 @@ func (a *app) processIndustryBatch(batch industryBatch, dataID string, binding *
 //  3. 实时循环：select r.Context().Done() / channel；收到 complete|error 后推送 close 并返回。
 //
 // EventSource 无法设置自定义 Header，鉴权走 ?token= 查询参数兜底
-//（authorizeMerchant / withMerchantAuth 已支持，main.go:3302/3321）。
+// （authorizeMerchant / withMerchantAuth 已支持，main.go:3302/3321）。
 func (a *app) handleIndustryDataProgressSSE(w http.ResponseWriter, r *http.Request, user *merchantUser) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed", 40005)

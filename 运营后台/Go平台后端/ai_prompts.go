@@ -38,6 +38,7 @@ const (
 	promptCategoryPageLayout  = "page_layout"
 	promptCategoryAiProcess   = "ai_processing" // AI 加工流水线
 	promptCategoryWorkflow    = "workflow"      // 工作流默认节点提示词
+	promptCategoryAssistant   = "assistant"     // 小程序 AI 经营助手
 )
 
 // promptDefault 单个提示词种子条目。
@@ -232,10 +233,15 @@ var promptDefaults = []promptDefault{
 	// ── plan：执行方案 AI 工作流提示词组（2026-10-21）──────────────────────
 	{Key: "plan.execution-system", Category: promptCategoryWorkflow, Description: "执行方案-系统提示词（只输出结果、禁止解释原因）", Content: executionPlanSystemPrompt},
 	{Key: "plan.execution-schema", Category: promptCategoryWorkflow, Description: "执行方案-输出 JSON 结构说明（A 组：目标与关键词）", Content: executionPlanSchemaPrompt},
-	{Key: "plan.execution-part2-schema", Category: promptCategoryWorkflow, Description: "执行方案-输出 JSON 结构说明（B 组：行动计划与运营保障）", Content: executionPlanPart2SchemaPrompt},
+	{Key: "plan.execution-part2-schema", Category: promptCategoryWorkflow, Description: "执行方案-输出 JSON 结构说明（B 组：行动计划与运营保障，已由单周期 schema 取代）", Content: executionPlanPart2SchemaPrompt},
+	{Key: "plan.execution-period-schema", Category: promptCategoryWorkflow, Description: "执行方案-输出 JSON 结构说明（单周期：日/周/月/季度各调用一次）", Content: executionPlanPeriodSchemaPrompt},
+	{Key: "plan.execution-support-schema", Category: promptCategoryWorkflow, Description: "执行方案-输出 JSON 结构说明（回执要求与调整说明）", Content: executionPlanSupportSchemaPrompt},
 	{Key: "plan.execution-user", Category: promptCategoryWorkflow, Description: "执行方案-用户提示词模板（{{name}} 占位）", Content: executionPlanUserPrompt},
 	{Key: "plan.execution-autoreceipt", Category: promptCategoryWorkflow, Description: "执行方案-上期达成对比（新采集数据自动回执）使用说明", Content: executionPlanAutoReceiptInstruction},
 	{Key: "plan.execution-chart-schema", Category: promptCategoryWorkflow, Description: "执行方案-全章节图表数据结构说明（C 组）", Content: executionPlanChartSchemaPrompt},
+
+	// ── assistant：小程序 AI 经营助手（2026-11-20）────────────────────────
+	{Key: "assistant.system", Category: promptCategoryAssistant, Description: "小程序AI经营助手-系统提示词（身份/数据/风格约束）", Content: wxAssistantDefaultSystemPrompt},
 }
 
 // initPromptStore 初始化提示词存储：注入 DB 句柄并幂等写入种子数据。

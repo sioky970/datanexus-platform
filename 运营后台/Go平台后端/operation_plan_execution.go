@@ -46,7 +46,6 @@ const (
 	executionPlanWorkflowName     = "执行方案生成链路"
 	executionPlanNodeCode         = "plan_exec_generate"
 	executionPlanAnchorLayout     = "2006-01-02"
-	executionPlanAutoRegenMinutes = 30
 )
 
 // executionPlanCoreEntries 触发自动生成所需的 9 个核心分析维度（与分析方案页一致）。
@@ -1634,8 +1633,8 @@ func (a *app) executePlanExecutionGenerateNode(execCtx *workflowExecutionContext
 		"autoReceiptSection": autoReceiptSection,
 	})
 
-	buildPayload := func(suffix, schemaKey, scopeNote string) aiExecuteInput {
-		systemPrompt := systemBase + "\n\n" + strings.TrimSpace(getPrompt(schemaKey))
+	buildPayload := func(suffix, schemaText, scopeNote string) aiExecuteInput {
+		systemPrompt := systemBase + "\n\n" + strings.TrimSpace(schemaText)
 		payload := aiExecuteInput{
 			RequestID:     fmt.Sprintf("plan_%s_%s_%s", execCtx.RunID, node.Code, suffix),
 			ClientType:    "workflow",
@@ -1654,6 +1653,9 @@ func (a *app) executePlanExecutionGenerateNode(execCtx *workflowExecutionContext
 			Stream: false,
 			// 关闭思考模式：思考 token 与 JSON 输出共享同一输出上限，关闭后可为正文留出空间。
 			DisableThinking: true,
+			// 执行方案的 JSON 结构字段密集（A 组含 keywordDetail，各周期含 7 个字段数组），
+			// report_standard 的 12000 上限不足会截断 JSON 导致解析失败（2026-11-24 实测）。
+			MaxTokens: 24000,
 		}
 		if boundID := resolveWorkflowBoundAPIKeyID(a.db, execCtx.WorkflowID); boundID != "" {
 			payload.ForceAPIKeyID = boundID
@@ -1661,8 +1663,8 @@ func (a *app) executePlanExecutionGenerateNode(execCtx *workflowExecutionContext
 		return payload
 	}
 
-	runPart := func(suffix, schemaKey, scopeNote string) (map[string]interface{}, *aiExecutionOutcome, error) {
-		payload := buildPayload(suffix, schemaKey, scopeNote)
+	runPartWithSchema := func(suffix, schemaText, scopeNote string) (map[string]interface{}, *aiExecutionOutcome, error) {
+		payload := buildPayload(suffix, schemaText, scopeNote)
 		if err := normalizeAIExecutePayload(&payload); err != nil {
 			return nil, nil, err
 		}
@@ -1681,36 +1683,143 @@ func (a *app) executePlanExecutionGenerateNode(execCtx *workflowExecutionContext
 		return detail, outcome, err
 	}
 
+	runPart := func(suffix, schemaKey, scopeNote string) (map[string]interface{}, *aiExecutionOutcome, error) {
+		return runPartWithSchema(suffix, getPrompt(schemaKey), scopeNote)
+	}
+
+	// 周期化生成（2026-11-12）：原 B 组一次性输出四周期共用的诊断 / 策略 / 指标 / 攻防 / 复盘，
+	// 导致切换周期时除目标值与行动计划外内容完全相同。改为每个周期各调用一次，
+	// 各自输出该周期的 summary / actionPhases / diagnosis / strategies / kpis / offenseDefense / review。
+	type executionPlanPeriodCall struct {
+		key   string
+		name  string
+		scope string
+		rule  string
+	}
+	weekStart := executionPlanWeekStart(today)
+	periodCalls := []executionPlanPeriodCall{
+		{
+			key:   "day",
+			name:  "日度",
+			scope: today.Format("2006-01-02") + " 单日",
+			rule: "actionPhases 固定 1 个阶段（phase 写「今日」，theme 写当日主线），任务 12~15 条；\n" +
+				"diagnosis.problems 与 opportunities 各 ≥ 8 条；strategies ≥ 6 条且每条 points ≥ 5 条；\n" +
+				"kpis ≥ 10 条，freq 全部写「每日」；\n" +
+				"offenseDefense.offense ≥ 6 条、defense ≥ 6 条、dailyBoard ≥ 8 条、scoring ≥ 2 条（period 写「每日」）；\n" +
+				"review ≥ 3 组，cadence 写「每日」或「当日」，每组 items ≥ 5 条。",
+		},
+		{
+			key:   "week",
+			name:  "周度",
+			scope: weekStart.Format("2006-01-02") + " ~ " + weekStart.AddDate(0, 0, 6).Format("2006-01-02"),
+			rule: "actionPhases 固定 3 个阶段（周初 / 周中 / 周末），每阶段任务 12~15 条；\n" +
+				"diagnosis.problems 与 opportunities 各 ≥ 8 条；strategies ≥ 8 条且每条 points ≥ 5 条；\n" +
+				"kpis ≥ 10 条，freq 写「每日」或「每周」；\n" +
+				"offenseDefense.offense ≥ 6 条、defense ≥ 6 条、dailyBoard ≥ 8 条、scoring ≥ 2 条（period 写「每周」）；\n" +
+				"review ≥ 4 组，cadence 写「每日」或「每周」，每组 items ≥ 5 条。",
+		},
+		{
+			key:   "month",
+			name:  "月度",
+			scope: today.Format("2006-01-02") + " ~ " + today.AddDate(0, 1, -1).Format("2006-01-02"),
+			rule: "actionPhases 固定 4 个阶段（第 1-2 周 / 第 3-4 周 / 第 5-8 周 / 第 9-12 周），每阶段任务 14~18 条；\n" +
+				"diagnosis.problems 与 opportunities 各 ≥ 8 条；strategies ≥ 8 条且每条 points ≥ 5 条；\n" +
+				"kpis ≥ 10 条，freq 写「每周」或「每月」；\n" +
+				"offenseDefense.offense ≥ 6 条、defense ≥ 6 条、dailyBoard ≥ 8 条、scoring ≥ 3 条（period 写「每周」或「每月」）；\n" +
+				"review ≥ 4 组，cadence 写「每周」或「每月」，每组 items ≥ 5 条。",
+		},
+		{
+			key:   "quarter",
+			name:  "季度",
+			scope: today.Format("2006-01-02") + " ~ " + today.AddDate(0, 3, -1).Format("2006-01-02"),
+			rule: "actionPhases 固定 3 个阶段（第 1 个月 / 第 2 个月 / 第 3 个月），每阶段任务 16~20 条；\n" +
+				"diagnosis.problems 与 opportunities 各 ≥ 8 条；strategies ≥ 8 条且每条 points ≥ 5 条；\n" +
+				"kpis ≥ 10 条，freq 写「每月」或「每季」；\n" +
+				"offenseDefense.offense ≥ 6 条、defense ≥ 6 条、dailyBoard ≥ 8 条、scoring ≥ 3 条（period 写「每月」或「每季」）；\n" +
+				"review ≥ 4 组，cadence 写「每月」或「每季」，每组 items ≥ 5 条。",
+		},
+	}
+
+	periodSchemaRaw := strings.TrimSpace(getPrompt("plan.execution-period-schema"))
+
+	type executionPlanPeriodResult struct {
+		key  string
+		data map[string]interface{}
+		out  *aiExecutionOutcome
+		err  error
+	}
+	periodResults := make([]executionPlanPeriodResult, len(periodCalls))
+
 	var (
-		partA, partB map[string]interface{}
-		outA, outB   *aiExecutionOutcome
-		errA, errB   error
-		wg           sync.WaitGroup
+		partA, partSupport map[string]interface{}
+		outA, outSupport   *aiExecutionOutcome
+		errA, errSupport   error
+		wg                 sync.WaitGroup
 	)
-	wg.Add(2)
+	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		partA, outA, errA = runPart("a", "plan.execution-schema", "\n\n【本次输出范围】只输出 summary / goals / targets / timeSlots / keywordDetail 五个顶层字段，其他字段一律不得出现。")
 	}()
+	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		partB, outB, errB = runPart("b", "plan.execution-part2-schema", "\n\n【本次输出范围】只输出 actionPhases / diagnosis / strategies / kpis / offenseDefense / review / receiptRequirements / adjustmentNote 八个顶层字段，其他字段一律不得出现。")
+		partSupport, outSupport, errSupport = runPart("s", "plan.execution-support-schema", "\n\n【本次输出范围】只输出 receiptRequirements / adjustmentNote 两个顶层字段。")
 	}()
+	for i := range periodCalls {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			call := periodCalls[index]
+			schemaText := renderExecutionPlanPrompt(periodSchemaRaw, map[string]string{
+				"periodName":  call.name,
+				"periodScope": call.scope,
+				"periodRule":  call.rule,
+			})
+			scopeNote := fmt.Sprintf("\n\n【本次输出范围】只输出「%s（%s）」这一个周期的 summary / actionPhases / diagnosis / strategies / kpis / offenseDefense / review 七个字段，其他周期与字段一律不得出现。", call.name, call.scope)
+			data, outcome, err := runPartWithSchema("p-"+call.key, schemaText, scopeNote)
+			periodResults[index] = executionPlanPeriodResult{key: call.key, data: data, out: outcome, err: err}
+		}(i)
+	}
 	wg.Wait()
 	if errA != nil {
 		return nil, fmt.Errorf("执行方案解析失败（A 组）：%v", errA)
 	}
-	if errB != nil {
-		return nil, fmt.Errorf("执行方案解析失败（B 组）：%v", errB)
+	for _, result := range periodResults {
+		if result.err != nil {
+			return nil, fmt.Errorf("执行方案解析失败（%s 周期）：%v", result.key, result.err)
+		}
+	}
+	if errSupport != nil {
+		log.Printf("[plan] support part failed shop=%s: %v", execCtx.Request.ShopID, errSupport)
 	}
 
-	// A 组为主结构，B 组补齐行动计划与保障字段。
+	// A 组为主结构；四周期各取各自字段写入 periods.<周期>，行动计划写入 actionPhases.<周期>。
 	planDetail := map[string]interface{}{}
 	for k, v := range partA {
 		planDetail[k] = v
 	}
-	for k, v := range partB {
-		planDetail[k] = v
+	periodsMap := map[string]interface{}{}
+	phasesMap := map[string]interface{}{}
+	for _, result := range periodResults {
+		periodPayload := map[string]interface{}{}
+		for _, field := range []string{"summary", "diagnosis", "strategies", "kpis", "offenseDefense", "review"} {
+			if v, ok := result.data[field]; ok {
+				periodPayload[field] = v
+			}
+		}
+		periodsMap[result.key] = periodPayload
+		phasesMap[result.key] = result.data["actionPhases"]
+	}
+	planDetail["periods"] = periodsMap
+	planDetail["actionPhases"] = phasesMap
+	if partSupport != nil {
+		if v, ok := partSupport["receiptRequirements"]; ok {
+			planDetail["receiptRequirements"] = v
+		}
+		if v, ok := partSupport["adjustmentNote"]; ok {
+			planDetail["adjustmentNote"] = v
+		}
 	}
 	normalizeExecutionPlanDetail(planDetail)
 	// 词来源确定性标注：直接取自实采清单标 catalog，清单词组合拓展标 derived + parentKeyword
@@ -1757,10 +1866,14 @@ func (a *app) executePlanExecutionGenerateNode(execCtx *workflowExecutionContext
 	if text == "" {
 		text = "执行方案已生成"
 	}
-	// 汇总 A / B 两组调用的用量
+	// 汇总 A 组 / 支撑组 / 四周期各组的调用用量
 	var promptTokens, completionTokens, totalTokens int
 	var estimatedCost float64
-	for _, o := range []*aiExecutionOutcome{outA, outB, outC} {
+	outcomes := []*aiExecutionOutcome{outA, outSupport, outC}
+	for _, result := range periodResults {
+		outcomes = append(outcomes, result.out)
+	}
+	for _, o := range outcomes {
 		if o == nil || o.Result == nil {
 			continue
 		}
@@ -2026,6 +2139,80 @@ func normalizeExecutionPlanDetail(detail map[string]interface{}) {
 			detail[key] = []interface{}{}
 		}
 	}
+
+	// 周期性章节（2026-11-12）：periods.<周期> = {summary, diagnosis, strategies, kpis, offenseDefense, review}
+	// 新方案由四周期并发生成各自内容；旧方案没有 periods 时从扁平字段回填，保证前端按周期切换不出现空板块。
+	periodSections := []string{"diagnosis", "strategies", "kpis", "offenseDefense", "review"}
+	periods, ok := detail["periods"].(map[string]interface{})
+	if !ok {
+		periods = map[string]interface{}{}
+		detail["periods"] = periods
+	}
+	for _, key := range periodKeys {
+		period, ok := periods[key].(map[string]interface{})
+		if !ok {
+			source := map[string]interface{}{}
+			if month, ok := periods["month"].(map[string]interface{}); ok {
+				for k, v := range month {
+					source[k] = v
+				}
+			} else {
+				if v, ok := detail["summary"]; ok {
+					source["summary"] = v
+				}
+				for _, field := range periodSections {
+					if v, ok := detail[field]; ok {
+						source[field] = v
+					}
+				}
+			}
+			period = map[string]interface{}{}
+			for k, v := range source {
+				period[k] = v
+			}
+			periods[key] = period
+		}
+		if strings.TrimSpace(toStringLoose(period["summary"])) == "" {
+			period["summary"] = detail["summary"]
+		}
+		periodDiagnosis, ok := period["diagnosis"].(map[string]interface{})
+		if !ok {
+			periodDiagnosis = map[string]interface{}{}
+			period["diagnosis"] = periodDiagnosis
+		}
+		for _, field := range []string{"problems", "opportunities"} {
+			if _, ok := periodDiagnosis[field].([]interface{}); !ok {
+				periodDiagnosis[field] = []interface{}{}
+			}
+		}
+		for _, field := range []string{"strategies", "kpis", "review"} {
+			if _, ok := period[field].([]interface{}); !ok {
+				period[field] = []interface{}{}
+			}
+		}
+		periodOd, ok := period["offenseDefense"].(map[string]interface{})
+		if !ok {
+			periodOd = map[string]interface{}{}
+			period["offenseDefense"] = periodOd
+		}
+		for _, field := range []string{"offense", "defense", "dailyBoard", "scoring"} {
+			if _, ok := periodOd[field].([]interface{}); !ok {
+				periodOd[field] = []interface{}{}
+			}
+		}
+	}
+	// 顶层扁平字段统一取月度周期内容，兼容旧前端与图表摘要 / 说明字段读取
+	if month, ok := periods["month"].(map[string]interface{}); ok {
+		if v := strings.TrimSpace(toStringLoose(month["summary"])); v != "" {
+			detail["summary"] = month["summary"]
+		}
+		for _, field := range periodSections {
+			if v, ok := month[field]; ok {
+				detail[field] = v
+			}
+		}
+	}
+
 	if strings.TrimSpace(toStringLoose(detail["adjustmentNote"])) == "" {
 		detail["adjustmentNote"] = "当前计划为首个计划"
 	}
@@ -2413,53 +2600,6 @@ func (a *app) loadLatestExecutionPlan(userID, shopID string) (map[string]interfa
 		return nil, "", 0, "", err
 	}
 	return detail, planID, version, status, nil
-}
-
-// maybeAutoGenerateExecutionPlan 九份核心分析报告全部完成后自动生成执行方案。
-// 由 saveAnalysisReportCache 在每次报告落缓存后调用；失败只记录日志，不影响报告链路。
-func (a *app) maybeAutoGenerateExecutionPlan(user *merchantUser, shopID string) {
-	if user == nil || strings.TrimSpace(shopID) == "" {
-		return
-	}
-	placeholders := make([]string, 0, len(executionPlanCoreEntries))
-	args := make([]interface{}, 0, len(executionPlanCoreEntries)+2)
-	args = append(args, shopID, user.MerchantID)
-	for range executionPlanCoreEntries {
-		placeholders = append(placeholders, "?")
-	}
-	for _, code := range executionPlanCoreEntries {
-		args = append(args, code)
-	}
-	var count int
-	if err := a.db.QueryRow(fmt.Sprintf(`SELECT COUNT(DISTINCT entry_code) FROM analysis_report_cache
-		WHERE shop_id = ? AND merchant_id = ? AND entry_code IN (%s)`, strings.Join(placeholders, ",")), args...).Scan(&count); err != nil {
-		return
-	}
-	if count < len(executionPlanCoreEntries) {
-		return
-	}
-	// 最近 30 分钟内已生成过则跳过，避免每份报告完成都触发一次
-	var recent int
-	if err := a.db.QueryRow(`SELECT COUNT(*) FROM operation_plans
-		WHERE user_id = ? AND shop_id = ? AND plan_type = ? AND generated_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? MINUTE)`,
-		user.ID, shopID, executionPlanType, executionPlanAutoRegenMinutes).Scan(&recent); err == nil && recent > 0 {
-		return
-	}
-	lockKey := "plan:" + user.ID + ":" + shopID
-	if _, loaded := executionPlanGenLocks.LoadOrStore(lockKey, struct{}{}); loaded {
-		return
-	}
-	userCopy := *user
-	go func() {
-		defer executionPlanGenLocks.Delete(lockKey)
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
-		defer cancel()
-		if _, err := a.generateExecutionPlan(ctx, &userCopy, shopID); err != nil {
-			log.Printf("[plan] auto generate failed shop=%s: %v", shopID, err)
-			return
-		}
-		log.Printf("[plan] auto generate succeeded shop=%s", shopID)
-	}()
 }
 
 // ─── HTTP 接口 ──────────────────────────────────────────────────────────────

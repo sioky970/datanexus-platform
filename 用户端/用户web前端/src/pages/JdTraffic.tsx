@@ -74,6 +74,7 @@ import {
 } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
 import { DataHint } from "@/components/DataHint"
+import { formatDateTimeLiteral } from "@/lib/date-format"
 
 // ── 工具函数 ──
 
@@ -376,10 +377,10 @@ export default function JdTraffic({}: JdTrafficPageProps) {
             <Badge
               variant="outline"
               className="gap-1 border-amber-500/40 text-xs text-amber-400"
-              title={`AI 重新分析生成于 ${data.aiGeneratedAt}`}
+              title={`AI 重新分析生成于 ${formatDateTimeLiteral(data.aiGeneratedAt)}`}
             >
               <Sparkles className="size-3" />
-              AI 分析 {data.aiGeneratedAt.slice(11, 16)}
+              AI 分析 {formatDateTimeLiteral(data.aiGeneratedAt)}
             </Badge>
           )}
           {regenError && (

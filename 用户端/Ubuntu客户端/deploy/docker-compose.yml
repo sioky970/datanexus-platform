@@ -1,0 +1,35 @@
+name: browser-agent
+
+services:
+  browser:
+    build:
+      context: ../browser
+    image: browser-agent-novnc:latest
+    container_name: ba-browser
+    restart: unless-stopped
+    environment:
+      VNC_PORT: "6080"
+      DISPLAY_NUM: "1"
+      RESOLUTION: "1280x800"
+    ports:
+      - "127.0.0.1:6080:6080"
+      - "127.0.0.1:9222:9223"
+    volumes:
+      - ba-user-profile:/profile
+    networks:
+      - ba-net
+    shm_size: "512m"
+    mem_limit: 1600m
+    cpus: 1.5
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:6080/vnc_embed.html >/dev/null && curl -fsS http://127.0.0.1:9222/json/version >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  ba-user-profile:
+
+networks:
+  ba-net:

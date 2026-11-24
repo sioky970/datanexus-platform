@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { DataHint } from "@/components/DataHint";
+import { ChartCard } from "@/components/ChartCard";
+import { chartFromTable } from "@/lib/chart-contract";
 import {
   TrendingUp, TrendingDown, Minus, CheckCircle2, AlertCircle, Info,
   ShieldAlert, Clock, Sparkles, Quote, ChevronDown, ChevronRight,
@@ -166,7 +168,11 @@ const ListBlock = ({ b }: { b: Extract<Block, { type: "list" }> }) => (
   </div>
 );
 
-const TableBlock = ({ b }: { b: Extract<Block, { type: "table" }> }) => (
+const TableBlock = ({ b }: { b: Extract<Block, { type: "table" }> }) => {
+  // 数值型表格自动转图表（折线 / 柱状 / 饼图），纯文字表格仍按表格展示
+  const chart = chartFromTable([b.headers, ...b.rows], b.title);
+  if (chart) return <ChartCard chart={chart} />;
+  return (
   <DataHint>
   <div className="rounded-xl border border-border bg-card overflow-hidden">
     {b.title && <div className="px-4 py-2.5 text-xs font-bold text-foreground border-b border-border bg-muted/30">{b.title}</div>}
@@ -193,7 +199,8 @@ const TableBlock = ({ b }: { b: Extract<Block, { type: "table" }> }) => (
     {b.footer && <div className="px-4 py-2 text-[11.5px] text-muted-foreground border-t border-border bg-muted/20">{b.footer}</div>}
   </div>
   </DataHint>
-);
+  );
+};
 
 const BarChartBlock = ({ b }: { b: Extract<Block, { type: "bar_chart" }> }) => {
   const max = Math.max(...b.items.map((i) => i.value), 1);

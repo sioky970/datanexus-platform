@@ -1,3 +1,4 @@
+import { withApiPrefix } from "./build-env";
 /**
  * Tauri Shim —— 让前端业务代码无感知地从 Tauri 切换到 HTTP/SSE。
  *
@@ -47,7 +48,7 @@ export async function invoke<T = unknown>(
     const token = localStorage.getItem("datanexus-token");
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (token) headers["Authorization"] = `Bearer ${token}`;
-    res = await fetch(`/api/cmd/${encodeURIComponent(cmd)}`, {
+    res = await fetch(withApiPrefix(`/api/cmd/${encodeURIComponent(cmd)}`), {
       method: "POST",
       headers,
       body: JSON.stringify(args ?? {}),
@@ -118,7 +119,7 @@ export function listen<T = unknown>(
   if (typeof window === "undefined" || typeof EventSource === "undefined") {
     return Promise.resolve(() => {});
   }
-  const es = new EventSource(`/api/events/${encodeURIComponent(topic)}`, {
+  const es = new EventSource(withApiPrefix(`/api/events/${encodeURIComponent(topic)}`), {
     withCredentials: true,
   });
   const id = ++eventIdSeq;
@@ -166,7 +167,7 @@ export function once<T = unknown>(
 /** Tauri emit：Web 端通过 POST /api/emit/:topic 转发到后端总线 */
 export async function emit(topic: string, payload?: unknown): Promise<void> {
   try {
-    await fetch(`/api/emit/${encodeURIComponent(topic)}`, {
+    await fetch(withApiPrefix(`/api/emit/${encodeURIComponent(topic)}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ payload: payload ?? null }),

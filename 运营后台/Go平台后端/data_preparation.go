@@ -15,8 +15,9 @@ import (
 // data_preparation.go 数据准备编排器
 // ---------------------------------------------------------------------
 // 打通「采集入库 → 大模型生成 → 前端渲染」链路：
-//   触发点 A：ocr-summary 流程组采集（flow_daily）入库成功后（所有触发方式必经）
-//   触发点 B：前端登录/进入应用时调用 POST /api/data-preparation/ensure（老用户补齐）
+//   ⚠️ 采集与内容生成解耦（2026-11-10）：采集入库不再自动触发编排，
+//      仅由用户显式发起（客户端「分析生成」页「补齐缺失」、报表页「重新分析」等）
+//      调用 POST /api/data-preparation/ensure。
 // 编排器按完备性检查结果缺什么补什么，顺序执行三个阶段：
 //   ① industryData   当日行业数据 AI 生成（复用 generateIndustryDataAsync + 进度 hub）
 //   ② dailySummary   日报总结（复用工作流 runtime + analysis_report_cache）
@@ -38,8 +39,8 @@ type prepStageDef struct {
 	EntryCode string
 }
 
-// prepStageDefs 顺序执行的阶段清单（本期自动生成 2 个报告维度，其余 6 个维度
-// 仍由用户在报表页手动触发，避免单用户一次并发 8 个工作流打满模型额度）
+// prepStageDefs 顺序执行的阶段清单（用户显式发起时按序补齐：行业数据 + 2 个报告维度，
+// 其余维度仍由用户在报表页按需手动触发，避免单用户一次并发 8 个工作流打满模型额度）
 var prepStageDefs = []prepStageDef{
 	{Key: prepStageIndustryData},
 	{Key: prepStageDailySummary, EntryCode: "daily-summary"},
@@ -718,20 +719,4 @@ func (a *app) handleDataPrepStatus(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 	writeSuccess(w, fresh.snapshot())
-}
-
-// maybeStartDataPreparation 采集入库后的静默触发入口（触发点 A）：
-// flow_daily 落库成功后异步启动编排，失败仅记日志不影响采集主流程。
-func (a *app) maybeStartDataPreparation(user *merchantUser) {
-	if user == nil || user.ID == "" {
-		return
-	}
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				log.Printf("[data_prep] 采集触发编排 panic: %v", r)
-			}
-		}()
-		a.ensureDataPreparation(user, "collect_flow_daily")
-	}()
 }

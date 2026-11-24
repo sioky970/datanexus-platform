@@ -1,0 +1,341 @@
+/**
+ * 全局设计系统
+ *
+ * 主题策略：
+ * - 默认浅色（暖纸底 + 白面板 + 品牌红），深色由 @media (prefers-color-scheme: dark) 覆盖
+ * - 导航栏 / tabBar / 首屏底色由 app.json + theme.json 原生接管（JS 执行前即生效，不闪白）
+ * - 本文件只定义 CSS 变量与通用类，页面样式一律复用变量，禁止写死色值
+ * - 全局图标由 styles/icons.scss 提供（Ant Design Icons base64，自动生成）
+ *
+ * 尺寸约定：统一 rpx（designWidth 750）；可点区域不小于 88rpx；底部预留安全区
+ */
+@use './styles/icons.scss';
+
+page {
+  --dn-bg: #f6f5f2;
+  --dn-surface: #ffffff;
+  --dn-surface-2: #fbfaf8;
+  --dn-line: #e4e0d8;
+  --dn-line-strong: #d3cec3;
+  --dn-text: #17181c;
+  --dn-text-2: #3f4147;
+  --dn-muted: #6e7076;
+  --dn-faint: #97979b;
+  --dn-brand: #b3202a;
+  --dn-brand-soft: rgba(179, 32, 42, 0.07);
+  --dn-brand-line: rgba(179, 32, 42, 0.22);
+  --dn-gold: #9a7418;
+  --dn-danger: #b3261e;
+  --dn-danger-soft: rgba(179, 38, 30, 0.08);
+  --dn-shadow: 0 2rpx 10rpx rgba(23, 24, 28, 0.04);
+  /* 图表配色：Canvas 内无法读取 CSS 变量，chart-canvas 内维护同值常量 */
+  --dn-chart-1: #b3202a;
+  --dn-chart-2: #9a7418;
+  --dn-chart-3: #2f6f5e;
+  --dn-chart-4: #3a5a8c;
+
+  min-height: 100%;
+  background-color: var(--dn-bg);
+  color: var(--dn-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', Helvetica, sans-serif;
+  font-size: 28rpx;
+  line-height: 1.65;
+}
+
+@media (prefers-color-scheme: dark) {
+  page {
+    --dn-bg: #0e1013;
+    --dn-surface: #16191e;
+    --dn-surface-2: #1b1f25;
+    --dn-line: #272c34;
+    --dn-line-strong: #343a44;
+    --dn-text: #f2f3f5;
+    --dn-text-2: #c9ccd2;
+    --dn-muted: #93989f;
+    --dn-faint: #6f747c;
+    --dn-brand: #e0535c;
+    --dn-brand-soft: rgba(224, 83, 92, 0.12);
+    --dn-brand-line: rgba(224, 83, 92, 0.28);
+    --dn-gold: #d8b45c;
+    --dn-danger: #ef6b62;
+    --dn-danger-soft: rgba(239, 107, 98, 0.12);
+    --dn-shadow: 0 2rpx 10rpx rgba(0, 0, 0, 0.3);
+    --dn-chart-1: #e0535c;
+    --dn-chart-2: #d8b45c;
+    --dn-chart-3: #5fbfa0;
+    --dn-chart-4: #7fa0d0;
+  }
+
+  /* 全站品牌徽章统一深色处理：深红徽章贴暗底发闷，微提亮保持分离度 */
+  .dn-brand__logo {
+    filter: brightness(1.18) saturate(1.05);
+  }
+}
+
+view,
+text,
+button,
+input,
+image {
+  box-sizing: border-box;
+}
+
+/* ---------- 页面骨架 ---------- */
+
+.dn-page {
+  min-height: 100vh;
+  padding: 16rpx 32rpx 48rpx;
+  padding-bottom: calc(48rpx + env(safe-area-inset-bottom));
+  background-color: var(--dn-bg);
+  color: var(--dn-text);
+}
+
+.dn-page--center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---------- 品牌标识 ---------- */
+
+.dn-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.dn-brand--row {
+  flex-direction: row;
+  align-items: center;
+}
+
+.dn-brand__logo {
+  display: block;
+  width: 176rpx;
+  height: 176rpx;
+}
+
+.dn-brand__logo--md {
+  width: 128rpx;
+  height: 128rpx;
+}
+
+.dn-brand__logo--sm {
+  width: 64rpx;
+  height: 64rpx;
+}
+
+.dn-brand__title {
+  margin-top: 28rpx;
+  font-size: 40rpx;
+  font-weight: 600;
+  letter-spacing: 4rpx;
+}
+
+.dn-brand__subtitle {
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  letter-spacing: 8rpx;
+  color: var(--dn-faint);
+  text-transform: uppercase;
+}
+
+.dn-brand--row .dn-brand__title {
+  margin-top: 0;
+  margin-left: 20rpx;
+  font-size: 32rpx;
+  letter-spacing: 2rpx;
+}
+
+/* ---------- 文本层级 ---------- */
+
+.dn-kicker {
+  display: block;
+  font-size: 22rpx;
+  line-height: 1.4;
+  letter-spacing: 4rpx;
+  color: var(--dn-gold);
+}
+
+.dn-section-title {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.dn-section-desc {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 25rpx;
+  line-height: 1.75;
+  color: var(--dn-muted);
+}
+
+.dn-muted {
+  color: var(--dn-muted);
+}
+
+.dn-hint {
+  display: block;
+  margin-top: 20rpx;
+  font-size: 24rpx;
+  line-height: 1.75;
+  color: var(--dn-muted);
+}
+
+/* ---------- 面板 ---------- */
+
+.dn-card {
+  padding: 32rpx;
+  border-radius: 20rpx;
+  background-color: var(--dn-surface);
+  border: 1rpx solid var(--dn-line);
+}
+
+.dn-card + .dn-card {
+  margin-top: 24rpx;
+}
+
+/* 列表型面板：内部行自带间距，面板不再加内边距 */
+.dn-card--flush {
+  padding: 0 32rpx;
+}
+
+.dn-divider {
+  height: 1rpx;
+  background-color: var(--dn-line);
+}
+
+/* ---------- 行与操作 ---------- */
+
+.dn-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 96rpx;
+  padding: 16rpx 0;
+  font-size: 28rpx;
+  line-height: 1.5;
+}
+
+.dn-row + .dn-row {
+  border-top: 1rpx solid var(--dn-line);
+}
+
+.dn-row__label {
+  color: var(--dn-text-2);
+}
+
+.dn-row__value {
+  max-width: 62%;
+  text-align: right;
+  color: var(--dn-muted);
+  word-break: break-all;
+}
+
+/* 触摸反馈：仅用 hover-class（触摸态），不依赖鼠标 hover */
+.dn-tap {
+  position: relative;
+}
+
+.dn-tap--on {
+  background-color: var(--dn-brand-soft);
+}
+
+/* ---------- 按钮 ---------- */
+
+.dn-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 96rpx;
+  padding: 0 32rpx;
+  border-radius: 16rpx;
+  background-color: var(--dn-brand);
+  color: #ffffff;
+  font-size: 30rpx;
+  font-weight: 600;
+  line-height: 1.2;
+  border: none;
+}
+
+.dn-btn::after {
+  border: none;
+}
+
+.dn-btn--ghost {
+  background-color: transparent;
+  color: var(--dn-text);
+  border: 1rpx solid var(--dn-line-strong);
+}
+
+.dn-btn--block {
+  width: 100%;
+}
+
+.dn-btn[disabled] {
+  opacity: 0.45;
+}
+
+/* ---------- 表单 ---------- */
+
+.dn-input {
+  height: 96rpx;
+  padding: 0 28rpx;
+  border-radius: 16rpx;
+  background-color: var(--dn-surface-2);
+  border: 1rpx solid var(--dn-line);
+  color: var(--dn-text);
+  font-size: 28rpx;
+  line-height: 96rpx;
+}
+
+.dn-input + .dn-input {
+  margin-top: 20rpx;
+}
+
+/* ---------- 状态 ---------- */
+
+.dn-error {
+  display: block;
+  margin-top: 24rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 14rpx;
+  background-color: var(--dn-danger-soft);
+  border: 1rpx solid var(--dn-brand-line);
+  color: var(--dn-danger);
+  font-size: 25rpx;
+  line-height: 1.6;
+}
+
+.dn-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44rpx;
+  padding: 0 16rpx;
+  border-radius: 999rpx;
+  background-color: var(--dn-brand-soft);
+  color: var(--dn-brand);
+  font-size: 22rpx;
+  line-height: 1.2;
+}
+
+.dn-empty {
+  display: block;
+  padding: 32rpx 0;
+  color: var(--dn-muted);
+  font-size: 26rpx;
+  line-height: 1.85;
+  white-space: pre-wrap;
+}
+
+.dn-footer-note {
+  display: block;
+  margin-top: 48rpx;
+  text-align: center;
+  font-size: 22rpx;
+  line-height: 1.8;
+  color: var(--dn-faint);
+}

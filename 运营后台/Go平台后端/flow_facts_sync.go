@@ -84,11 +84,23 @@ func cleanFlowNum(v string) string {
 	return flowNumCleanRe.ReplaceAllString(v, "")
 }
 
-// flowFindItem 在 items 中按指标名取条目：先精确匹配、再包含匹配；均排除「环比」类条目，
-// 避免 "成交金额" 误命中 "成交金额环比"。
+// flowFoundItemExcluded 判断条目是否不属于本店指标，禁止被核心指标摘取：
+//   - 「环比」是同一指标的另一口径，避免 "成交金额" 误命中 "成交金额环比"；
+//   - 「同行 / 同级 / 上级 / 均值」是同行对比口径（如「同行上级均值成交金额」），
+//     数值属于同行而非本店，一旦被当成本店成交金额会让报告出现严重失真。
+func flowFoundItemExcluded(name string) bool {
+	for _, kw := range []string{"环比", "同行", "同级", "上级", "均值"} {
+		if strings.Contains(name, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// flowFindItem 在 items 中按指标名取条目：先精确匹配、再包含匹配；均排除环比与同行对比条目。
 func flowFindItem(items []flowFactItem, keys ...string) *flowFactItem {
 	for i := range items {
-		if strings.Contains(items[i].Name, "环比") {
+		if flowFoundItemExcluded(items[i].Name) {
 			continue
 		}
 		nm := strings.TrimSpace(items[i].Name)
@@ -99,7 +111,7 @@ func flowFindItem(items []flowFactItem, keys ...string) *flowFactItem {
 		}
 	}
 	for i := range items {
-		if strings.Contains(items[i].Name, "环比") {
+		if flowFoundItemExcluded(items[i].Name) {
 			continue
 		}
 		nm := strings.TrimSpace(items[i].Name)
@@ -110,6 +122,51 @@ func flowFindItem(items []flowFactItem, keys ...string) *flowFactItem {
 		}
 	}
 	return nil
+}
+
+// flowCoreGroupOrder 店铺核心指标的分组取值优先级（越靠前越权威）。
+//
+// 采集归类由 AI 逐日生成，同一指标在不同日期会落进不同分组：交易类指标（成交金额 /
+// 成交单量 / 成交转化率 / 商品访客数）多落在「经营概览 / 核心经营指标 / 交易概况」，
+// 曝光类指标（曝光人数 / 曝光次数 / UV价值）只在「流量概况」。若只从单一分组摘取，
+// 成交金额等指标在多数采集日都会取空，报告按日期展开时该日只能填「—」，表现为
+// 「有采集数据但报告没有该日数据」。
+var flowCoreGroupOrder = []string{
+	"经营概览",
+	"核心经营指标",
+	"交易概况",
+	"交易核心指标",
+	"交易与客单",
+	"流量概况",
+	"流量概况核心指标",
+	"商品概况",
+	"商品概况核心指标",
+}
+
+// flowCoreItemsFromGroups 按 flowCoreGroupOrder 汇总核心指标候选条目，
+// 剔除渠道明细（含「｜」）与同行对比 / 环比条目后返回；分组按名称包含匹配且只取一次。
+func flowCoreItemsFromGroups(groups []flowFactGroup) []flowFactItem {
+	out := make([]flowFactItem, 0, 64)
+	used := make([]bool, len(groups))
+	for _, kw := range flowCoreGroupOrder {
+		for gi := range groups {
+			if used[gi] || !strings.Contains(groups[gi].Group, kw) {
+				continue
+			}
+			used[gi] = true
+			for _, it := range groups[gi].Items {
+				nm := strings.TrimSpace(it.Name)
+				if nm == "" || strings.Contains(nm, "｜") || strings.Contains(nm, "|") {
+					continue
+				}
+				if flowFoundItemExcluded(nm) {
+					continue
+				}
+				out = append(out, it)
+			}
+		}
+	}
+	return out
 }
 
 // flowPickValue 在 items 中按指标名取值；未命中返回 ""。
@@ -135,13 +192,9 @@ func (a *app) storeFlowDailyFacts(merchantID, shopID, factDate string, rawJSON, 
 	defer tx.Rollback()
 
 	// ── 1) 店铺日维度：transaction / traffic_core / product ──
-	// 优先「流量概况」页核心指标（真实昨日数据）；缺失时回退到任何「核心指标」组。
-	var coreItems []flowFactItem
-	if g := findFlowGroup(groups, "流量概况"); g != nil && len(g.Items) > 0 {
-		coreItems = g.Items
-	} else if g := findFlowGroup(groups, "核心指标"); g != nil {
-		coreItems = g.Items
-	}
+	// 交易类指标与曝光类指标落在不同归类分组（经营概览 / 核心经营指标 / 交易概况 /
+	// 流量概况），必须跨组汇总；只取「流量概况」会让成交金额等字段在多数日期为空。
+	coreItems := flowCoreItemsFromGroups(groups)
 	if len(coreItems) > 0 {
 		// transaction_daily：店铺交易概况
 		txRow := map[string]interface{}{

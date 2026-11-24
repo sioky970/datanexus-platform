@@ -240,26 +240,34 @@ export function clickTextAcrossFramesJs(text, index) {
   })()`;
 }
 
-// 校验页面当前展示日期是否已含昨日
+// 校验「日期控件」当前展示日期是否已含昨日（严格口径）。
+// 只看像日期控件的元素（纯日期文本 / 日期范围文本 / 日期输入框），并排除表格内的日期，
+// 避免图例、对比文案、数据表「日期」列等命中昨日而误判切换成功（2026-11-05 实测：
+// 流量来源/搜索页日期控件未切换，却因页面其他位置出现昨日日期而提前判定成功，
+// 导致该日报告用的是前一天数据）。
 export function pageShowsYesterdayJs(yesterday) {
   return `(function(){
     const y = ${JSON.stringify(yesterday)};
-    const re = /\\d{4}-\\d{2}-\\d{2}/g;
+    // 纯日期或日期范围（可带「日期/统计时间」等前缀），允许 至 ~ ～ - — 到 作分隔
+    const pure = /^(?:数据日期|统计日期|统计时间|日期范围|日期|时间)?\\s*[:：]?\\s*(\\d{4}-\\d{2}-\\d{2})(?:\\s*(?:至|~|～|-|—|到)\\s*(\\d{4}-\\d{2}-\\d{2}))?\\s*$/;
     const docs = [];
     (function walk(d){ docs.push(d); for (const f of d.querySelectorAll('iframe')) { try { if (f.contentDocument && f.contentDocument !== d) walk(f.contentDocument); } catch(e){} } })(document);
     for (const doc of docs) {
-      const all = doc.querySelectorAll('input, span, div, em, i, b, button, a, p, label, li');
+      const all = doc.querySelectorAll('input, span, div, em, i, b, a, p, label, li, button');
       for (const el of all) {
         if (el.childElementCount > 0) continue;
-        const t = (el.tagName === 'INPUT' ? (el.value || '') : (el.textContent || '').trim());
-        if (!t || t.length > 40) continue;
+        // 表格/图例里的日期是数据列或统计口径，不是日期控件
+        try { if (el.closest && el.closest('td, th, table, tbody, thead, tr')) continue; } catch (e) {}
+        const t = (el.tagName === 'INPUT' ? (el.value || '') : (el.textContent || '')).trim();
+        if (!t || t.length > 32) continue;
         const r = el.getBoundingClientRect();
         if (r.width === 0 && r.height === 0) continue;
         const vw = el.ownerDocument.defaultView || window;
         const st = vw.getComputedStyle(el);
         if (st.display === 'none' || st.visibility === 'hidden') continue;
-        let m; re.lastIndex = 0;
-        while ((m = re.exec(t))) { if (m[0] === y) return true; }
+        const m = pure.exec(t);
+        if (!m) continue;
+        if (m[1] === y || m[2] === y) return true;
       }
     }
     return false;

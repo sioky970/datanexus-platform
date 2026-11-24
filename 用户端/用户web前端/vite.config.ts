@@ -1,4 +1,5 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
+import type { Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
 import tailwindcss from "@tailwindcss/vite";
@@ -58,11 +59,42 @@ function getUsedLucideIcons() {
 
 const usedLucideIcons = getUsedLucideIcons();
 
+// 构建标识：每次 build 唯一。页面运行期拉取 /version.json 与之比对，
+// 不一致说明服务器已发布新前端版本 → 弹窗提示用户确认后刷新载入（不自动刷新）。
+const BUILD_ID = `${Date.now().toString(36)}`;
+
+function versionManifest(buildId: string): Plugin {
+  return {
+    name: "datanexus-version-manifest",
+    apply: "build",
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "version.json",
+        source: JSON.stringify({ buildId, builtAt: new Date().toISOString() }),
+      });
+    },
+  };
+}
+
 // https://vite.dev/config/
-export default defineConfig({
+// 双轨构建（2026-11-24）：
+//   npm run build      → mode=production → base=/      → dist/       正式版
+//   npm run build:test → mode=test       → base=/test/ → dist-test/  测试版（同域子路径共存）
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), "VITE_");
+  const isTest = env.VITE_APP_ENV === "test";
+  const base = env.VITE_APP_BASE || "/";
+
+  return {
+  define: {
+    __APP_BUILD_ID__: JSON.stringify(BUILD_ID),
+  },
+  base,
   plugins: [
     react(),
     tailwindcss(),
+    versionManifest(BUILD_ID),
     AutoImport({
       dts: "auto-imports.d.ts",
       include: [/\.[tj]sx?$/],
@@ -87,7 +119,8 @@ export default defineConfig({
   clearScreen: false,
   server: {
     host: true,
-    port: 5173,
+    // 测试版 dev 用 5174，可与正式版 dev（5173）同时开
+    port: isTest ? 5174 : 5173,
     strictPort: false,
     proxy: {
       // /api 代理到服务器 Go 后端。默认走平台主域名（经 Cloudflare 边缘 + nginx 回源，
@@ -111,5 +144,9 @@ export default defineConfig({
     target: "es2020",
     minify: "esbuild",
     sourcemap: false,
+    // 测试版独立产物目录，与正式版 dist/ 物理隔离，互不覆盖
+    outDir: isTest ? "dist-test" : "dist",
+    emptyOutDir: true,
   },
+  };
 });
