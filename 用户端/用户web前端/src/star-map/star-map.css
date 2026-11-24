@@ -76,6 +76,20 @@
   animation: sm-foresight-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* ── 谋势长页：章节进入视口时淡入上浮 ── */
+.sm-foresight-section {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sm-foresight-section.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 /* ── 星点闪烁 ── */
 @keyframes sm-twinkle {
   0%,
@@ -210,6 +224,11 @@
   }
   .sm-flow-line {
     animation: none !important;
+  }
+  .sm-foresight-section {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
   }
 }
 

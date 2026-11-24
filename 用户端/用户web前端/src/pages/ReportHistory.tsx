@@ -8,6 +8,7 @@ import {
 import { fetchAllLatestReports, type LatestReport } from "@/lib/report-api";
 import { formatDateTime, parseDateTimeMs } from "@/lib/date-format";
 import PageLoading from "@/components/PageLoading";
+import { useSectionScroll } from "@/hooks/useSectionScroll";
 
 interface Props { isDark?: boolean; onNavigate?: (page: string) => void; }
 
@@ -34,6 +35,12 @@ const DIMENSIONS: DimConfig[] = [
   { code: "monthly-summary", label: "月报总结", labelEn: "Monthly", icon: CalendarRange, color: "#10b981", colorClass: "text-emerald-400", bgClass: "bg-emerald-500/10", borderClass: "border-emerald-500/30" },
   { code: "customer-analysis", label: "客户分析", labelEn: "Customer", icon: Users, color: "#ec4899", colorClass: "text-pink-400", bgClass: "bg-pink-500/10", borderClass: "border-pink-500/30" },
 ];
+
+// ── 单页长滚动章节（左侧目录 / 窄屏章节条共用同一份顺序）──
+const REPORT_SECTIONS = [
+  { key: "overview", label: "概览", labelEn: "Overview" },
+  { key: "dimensions", label: "维度报告", labelEn: "Reports" },
+] as const;
 
 // ── 工具函数 ──
 const formatTime = (iso?: string) => formatDateTime(iso);
@@ -167,6 +174,12 @@ const ReportHistory = ({ isDark = true, onNavigate }: Props) => {
     return latest;
   })();
 
+  // 单页长滚动：整页唯一的滚动容器 + 章节高亮/跳转（加载完成后才挂载章节）
+  const { containerRef, register, activeIndex, scrollTo } = useSectionScroll(REPORT_SECTIONS.length, {
+    offset: 88,
+    ready: !loading,
+  });
+
   if (loading) return <PageLoading />;
 
   // ── 空状态 ──
@@ -191,62 +204,120 @@ const ReportHistory = ({ isDark = true, onNavigate }: Props) => {
   }
 
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-6">
-      {/* Error */}
-      {error && (
-        <div className="flex items-center gap-3 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
-          <AlertCircle size={16} />
-          <span>{error}</span>
-          <button onClick={fetchData} className="ml-auto p-1 hover:bg-red-500/10 rounded-lg"><RefreshCw size={14} /></button>
+    <div ref={containerRef} className="dnx-scroll-root h-full overflow-y-auto">
+      <div className="mx-auto w-full max-w-[1600px] px-4 sm:px-6 pb-24 pt-4">
+        {/* Error */}
+        {error && (
+          <div className="mb-4 flex items-center gap-3 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
+            <AlertCircle size={16} />
+            <span>{error}</span>
+            <button onClick={fetchData} className="ml-auto p-1 hover:bg-red-500/10 rounded-lg"><RefreshCw size={14} /></button>
+          </div>
+        )}
+
+        {/* 窄屏：吸顶横向章节条 */}
+        <div className="dnx-mobile-nav lg:hidden">
+          <div className="dnx-mobile-nav-track">
+            {REPORT_SECTIONS.map((s, i) => (
+              <button key={s.key} onClick={() => scrollTo(i)} className={`dnx-mobile-nav-chip ${activeIndex === i ? "is-active" : ""}`}>
+                <span className="dnx-nav-dot" />
+                {s.label}
+              </button>
+            ))}
+          </div>
         </div>
-      )}
 
-      {/* KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <KpiCard
-          icon={CheckCircle2} label="已生成报告" value={`${generatedCount} / ${totalDims}`}
-          sub={`覆盖 ${totalDims} 个分析维度`} color="#10b981" isDark={isDark}
-        />
-        <KpiCard
-          icon={Clock} label="最近生成" value={latestTime ? formatTime(latestTime) : "--"}
-          sub={latestTime ? formatTime(latestTime) : "尚无报告"} color="#6366f1" isDark={isDark}
-        />
-        <KpiCard
-          icon={Sparkles} label="分析引擎" value="AI 工作流"
-          sub="多维度智能分析 + 结构化报告" color="#f59e0b" isDark={isDark}
-        />
+        <div className="lg:flex lg:gap-8">
+          {/* 桌面：左侧目录吸顶 */}
+          <aside className="hidden lg:block w-52 flex-shrink-0">
+            <div className="dnx-section-nav pt-4">
+              <div className="mb-3 flex items-center gap-2 px-1.5">
+                <FileText size={14} className="text-indigo-400" />
+                <span className="text-xs font-bold text-foreground">报告历史</span>
+              </div>
+              <div className="mb-3 px-1.5 text-[10.5px] text-muted-foreground">
+                {generatedCount}/{totalDims} 已生成
+              </div>
+              <nav className="space-y-1">
+                {REPORT_SECTIONS.map((s, i) => (
+                  <button key={s.key} onClick={() => scrollTo(i)} className={`dnx-nav-item ${activeIndex === i ? "is-active" : ""}`}>
+                    <span className="dnx-nav-dot" />
+                    <span className="dnx-nav-index">{String(i + 1).padStart(2, "0")}</span>
+                    <span className="dnx-nav-label">{s.label}</span>
+                  </button>
+                ))}
+              </nav>
+            </div>
+          </aside>
+
+          {/* 章节流：单页连续长滚动 */}
+          <div className="min-w-0 flex-1">
+            {REPORT_SECTIONS.map((s, i) => (
+              <section key={s.key} ref={register(i)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                <div className="mb-3 flex items-center gap-2 text-[10.5px] tracking-wider text-muted-foreground">
+                  <span className="font-mono">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="font-semibold text-foreground/80">{s.label}</span>
+                  <span className="h-px flex-1 bg-border" />
+                  <span className="uppercase">{s.labelEn}</span>
+                </div>
+
+                {/* KPI Row */}
+                {s.key === "overview" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <KpiCard
+                      icon={CheckCircle2} label="已生成报告" value={`${generatedCount} / ${totalDims}`}
+                      sub={`覆盖 ${totalDims} 个分析维度`} color="#10b981" isDark={isDark}
+                    />
+                    <KpiCard
+                      icon={Clock} label="最近生成" value={latestTime ? formatTime(latestTime) : "--"}
+                      sub={latestTime ? formatTime(latestTime) : "尚无报告"} color="#6366f1" isDark={isDark}
+                    />
+                    <KpiCard
+                      icon={Sparkles} label="分析引擎" value="AI 工作流"
+                      sub="多维度智能分析 + 结构化报告" color="#f59e0b" isDark={isDark}
+                    />
+                  </div>
+                )}
+
+                {s.key === "dimensions" && (
+                  <>
+                    {/* Refresh button */}
+                    <div className="mb-4 flex items-center justify-between">
+                      <h2 className={`text-base font-bold ${isDark ? "text-white" : "text-slate-900"}`}>分析维度</h2>
+                      <button
+                        onClick={fetchData}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
+                          isDark ? "bg-slate-800 text-slate-300 hover:bg-slate-700" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                        }`}
+                      >
+                        <RefreshCw size={12} /> 刷新
+                      </button>
+                    </div>
+
+                    {/* Dimension Cards Grid */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                      {DIMENSIONS.map((dim) => (
+                        <DimCard
+                          key={dim.code}
+                          dim={dim}
+                          report={latestReports[dim.code]}
+                          isDark={isDark}
+                          onView={() => onNavigate?.("reports")}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
+              </section>
+            ))}
+          </div>
+        </div>
+
+        {/* Footer hint */}
+        <p className={`text-[12.5px] text-center ${isDark ? "text-slate-600" : "text-slate-400"}`}>
+          如需生成或查看更详细的分析报告，请前往「分析报告」页面 · 报告数据缓存在服务端，刷新可获取最新结果
+        </p>
       </div>
-
-      {/* Refresh button */}
-      <div className="flex items-center justify-between">
-        <h2 className={`text-base font-bold ${isDark ? "text-white" : "text-slate-900"}`}>分析维度</h2>
-        <button
-          onClick={fetchData}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
-            isDark ? "bg-slate-800 text-slate-300 hover:bg-slate-700" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-          }`}
-        >
-          <RefreshCw size={12} /> 刷新
-        </button>
-      </div>
-
-      {/* Dimension Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {DIMENSIONS.map((dim) => (
-          <DimCard
-            key={dim.code}
-            dim={dim}
-            report={latestReports[dim.code]}
-            isDark={isDark}
-            onView={() => onNavigate?.("reports")}
-          />
-        ))}
-      </div>
-
-      {/* Footer hint */}
-      <p className={`text-[12.5px] text-center ${isDark ? "text-slate-600" : "text-slate-400"}`}>
-        如需生成或查看更详细的分析报告，请前往「分析报告」页面 · 报告数据缓存在服务端，刷新可获取最新结果
-      </p>
     </div>
   );
 };

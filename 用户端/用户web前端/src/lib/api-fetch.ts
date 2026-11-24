@@ -6,7 +6,7 @@
  * 当 token 过期时自动使用 refreshToken 刷新并重试请求。
  */
 
-import { withApiPrefix } from "./build-env";
+import { APP_BASE, withApiPrefix } from "./build-env";
 
 export function getAuthToken(): string | null {
   return localStorage.getItem("datanexus-token");
@@ -30,8 +30,10 @@ function clearAuthAndRedirect() {
   localStorage.removeItem("datanexus-token");
   localStorage.removeItem("datanexus-refresh-token");
   localStorage.removeItem("datanexus-user");
-  if (typeof window !== "undefined" && window.location.pathname !== "/login") {
-    window.location.href = "/login";
+  // 跳转必须带部署基路径：测试版在 /test/ 下，写死 /login 会把人踢到正式站。
+  const loginPath = `${APP_BASE.replace(/\/+$/, "")}/login`;
+  if (typeof window !== "undefined" && window.location.pathname !== loginPath) {
+    window.location.href = loginPath;
   }
 }
 
@@ -129,19 +131,20 @@ const inflightGets = new Map<string, Promise<unknown>>();
 
 export async function apiJSON<T = unknown>(
   url: string,
-  init?: RequestInit
+  init?: RequestInit,
+  options?: { timeoutMs?: number }
 ): Promise<T> {
   const method = (init?.method || "GET").toUpperCase();
   if (method === "GET") {
     const existing = inflightGets.get(url);
     if (existing) return existing as Promise<T>;
-    const promise = apiJSONInternal<T>(url, init).finally(() => {
+    const promise = apiJSONInternal<T>(url, init, options?.timeoutMs).finally(() => {
       inflightGets.delete(url);
     });
     inflightGets.set(url, promise);
     return promise;
   }
-  return apiJSONInternal<T>(url, init);
+  return apiJSONInternal<T>(url, init, options?.timeoutMs);
 }
 
 // ApiError 带 code 的业务错误（套餐有效期闭环 2026-09-16）：message 不变，
@@ -159,16 +162,40 @@ export class ApiError extends Error {
 
 async function apiJSONInternal<T = unknown>(
   url: string,
-  init?: RequestInit
+  init?: RequestInit,
+  timeoutMs?: number
 ): Promise<T> {
-  const res = await apiFetch(url, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers as Record<string, string> | undefined),
-    },
-  });
-  const text = await res.text();
+  // 超时保护：慢接口不再让调用方 loading 永久挂起（默认不设超时，按调用方传入）
+  const controller = timeoutMs ? new AbortController() : null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  if (controller && timeoutMs) {
+    timer = setTimeout(() => controller.abort(), timeoutMs);
+  }
+  const externalSignal = init?.signal;
+  const onExternalAbort = () => controller?.abort();
+  if (controller && externalSignal) externalSignal.addEventListener("abort", onExternalAbort);
+
+  let res: Response;
+  let text = "";
+  try {
+    res = await apiFetch(url, {
+      ...init,
+      signal: controller ? controller.signal : init?.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers as Record<string, string> | undefined),
+      },
+    });
+    text = await res.text();
+  } catch (e: any) {
+    if (controller?.signal.aborted) {
+      throw new ApiError(timeoutMs ? "请求超时，请稍后重试" : "请求已取消");
+    }
+    throw e;
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (controller && externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+  }
   if (!text) {
     if (!res.ok) throw new ApiError(`HTTP ${res.status}`, undefined, res.status);
     return null as unknown as T;

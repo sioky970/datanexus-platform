@@ -19,6 +19,7 @@ import { formatDateTime } from "@/lib/date-format";
 import { runWithConcurrency } from "@/lib/concurrency";
 import { ANALYSIS_DATA_CHANGED_EVENT, ANALYSIS_REANALYZE_DONE_EVENT } from "@/hooks/useOperationData";
 import { useLiveReports } from "@/hooks/useLiveReports";
+import { useSectionScroll } from "@/hooks/useSectionScroll";
 import PageLoading from "@/components/PageLoading";
 import { ChartCard } from "@/components/ChartCard";
 import { ReportTableBlock } from "@/components/ReportTableBlock";
@@ -1051,10 +1052,13 @@ interface BatchGenerateState {
 export const AnalysisPage = ({ dimensions: dimensionsRaw, title, titleIcon: TitleIcon, pageKey }: AnalysisPageProps) => {
   // 隐藏维度（如渠道ROI分析）仍保留在页面配置中，但不展示、不参与批量生成
   const dimensions = useMemo(() => dimensionsRaw.filter((d) => !d.hidden), [dimensionsRaw]);
-  const [activeDimension, setActiveDimension] = useState(0);
   const [shops, setShops] = useState<ShopItem[]>([]);
   const [selectedShopId, setSelectedShopId] = useState(() => localStorage.getItem("datanexus-report-shopId") || "");
   const [loading, setLoading] = useState(!localStorage.getItem("datanexus-report-shopId"));
+  const { containerRef, register, activeIndex, scrollTo } = useSectionScroll(dimensions.length, {
+    offset: 88,
+    ready: !loading,
+  });
   const [reportCache, setReportCache] = useState<Record<string, LatestReport | null | undefined>>({});
   const [runningSet, setRunningSet] = useState<Set<string>>(new Set());
   const [batchGenerate, setBatchGenerate] = useState<BatchGenerateState>({
@@ -1299,8 +1303,6 @@ export const AnalysisPage = ({ dimensions: dimensionsRaw, title, titleIcon: Titl
   const generatedCount = dimensions.filter(d => reportCache[d.code]?.found).length;
   const hasAllGenerated = generatedCount === dimensions.length && dimensions.length > 0;
 
-  const dim = dimensions[activeDimension];
-
   return (
     <div className="flex flex-col h-full overflow-hidden">
       {/* 自动同步提示条：后端推送新分析结果后短暂提示（无需刷新页面） */}
@@ -1319,76 +1321,99 @@ export const AnalysisPage = ({ dimensions: dimensionsRaw, title, titleIcon: Titl
           <span className="leading-relaxed">检测到新数据上传，已有报告可能基于旧数据。请使用顶部「一键生成全部」基于最新数据更新报告（每日一次）。</span>
         </div>
       )}
-      <div className="flex flex-1 min-h-0 overflow-hidden">
-      <div className="w-44 flex-shrink-0 border-r border-border bg-card/50 overflow-y-auto scrollbar-thin">
-        <div className="p-3">
-          <div className="flex items-center gap-2 mb-3 px-1">
-            <TitleIcon size={14} className="text-primary" />
-            <span className="text-xs font-bold text-foreground">{title}</span>
-          </div>
 
-          {/* 生成入口已收敛到顶部「一键生成全部」（2026-11-04），本页仅保留生成进度状态 */}
-          <div className="mb-3 text-[10.5px] text-muted-foreground text-center">
-            {generatedCount}/{dimensions.length} 已生成
-          </div>
-          {lastSyncedAt && (
-            <div className="mb-3 text-[10.5px] text-muted-foreground/60 text-center">
-              已同步 {formatDateTime(lastSyncedAt)}
-            </div>
-          )}
-
-          <div className="space-y-1">
-            {dimensions.map((d, i) => {
-              const DIcon = d.icon;
-              const active = i === activeDimension;
-              const isGenerated = reportCache[d.code]?.found;
-              const isRunning = runningSet.has(d.code) || (batchGenerate.isGenerating && batchGenerate.currentDimension === d.label);
-              return (
-                <button
-                  key={d.code}
-                  onClick={() => setActiveDimension(i)}
-                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[12.5px] font-medium transition-all ${
-                    active
-                      ? `${d.bgClass} ${d.colorClass} border ${d.borderClass}`
-                      : "text-muted-foreground hover:bg-muted/50 hover:text-foreground border border-transparent"
-                  }`}
-                >
-                  {isRunning ? (
-                    <Loader2 size={13} className={`${d.colorClass} animate-spin`} />
-                  ) : (
-                    <DIcon size={13} className={active ? d.colorClass : ""} />
-                  )}
-                  <span className="flex-1 text-left truncate">{d.label}</span>
-                  {isGenerated && !isRunning && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 flex-shrink-0" />
-                  )}
-                  {isRunning && !isGenerated && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse flex-shrink-0" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto scrollbar-thin p-5">
+      {/* 单页连续长滚动：所有章节纵向排布，左侧目录吸顶跟随；窄屏退化为顶部横向章节条 */}
+      <div ref={containerRef} className="dnx-scroll-root flex-1 min-h-0 overflow-y-auto scrollbar-thin">
         {loading ? (
           <PageLoading text={`正在加载${title}...`} iconColorClass="text-primary" iconBgClass="bg-primary/10" progressWidth={40} />
         ) : (
-          <DimensionPanel
-            key={dim.code}
-            dimension={dim}
-            shopId={selectedShopId}
-            cachedReport={reportCache[dim.code]}
-            isRunning={runningSet.has(dim.code)}
-            onReportGenerated={handleReportGenerated}
-            onAnalysisStart={handleAnalysisStart}
-            onAnalysisEnd={handleAnalysisEnd}
-            pageKey={pageKey}
-          />
+          <div className="mx-auto w-full max-w-[1440px] px-4 pb-24 pt-4 lg:px-8">
+            {/* 窄屏：吸顶横向章节条 */}
+            <div className="dnx-mobile-nav lg:hidden">
+              <div className="dnx-mobile-nav-track">
+                {dimensions.map((d, i) => (
+                  <button
+                    key={d.code}
+                    onClick={() => scrollTo(i)}
+                    className={`dnx-mobile-nav-chip ${activeIndex === i ? "is-active" : ""}`}
+                  >
+                    {runningSet.has(d.code) ? (
+                      <Loader2 size={11} className="animate-spin" />
+                    ) : (
+                      <span className="dnx-nav-dot" />
+                    )}
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:flex lg:gap-8">
+              {/* 桌面：左侧目录吸顶 */}
+              <aside className="hidden lg:block w-52 flex-shrink-0">
+                <div className="dnx-section-nav pt-4">
+                  <div className="mb-3 flex items-center gap-2 px-1.5">
+                    <TitleIcon size={14} className="text-primary" />
+                    <span className="text-xs font-bold text-foreground">{title}</span>
+                  </div>
+                  <div className="mb-1 px-1.5 text-[10.5px] text-muted-foreground">
+                    {generatedCount}/{dimensions.length} 已生成
+                  </div>
+                  {lastSyncedAt && (
+                    <div className="mb-3 px-1.5 text-[10.5px] text-muted-foreground/60">
+                      已同步 {formatDateTime(lastSyncedAt)}
+                    </div>
+                  )}
+                  <nav className="space-y-1">
+                    {dimensions.map((d, i) => {
+                      const isGenerated = !!reportCache[d.code]?.found;
+                      const isRunning = runningSet.has(d.code);
+                      return (
+                        <button
+                          key={d.code}
+                          onClick={() => scrollTo(i)}
+                          className={`dnx-nav-item ${activeIndex === i ? "is-active" : ""}`}
+                        >
+                          <span className="dnx-nav-dot" />
+                          <span className="dnx-nav-index">{String(i + 1).padStart(2, "0")}</span>
+                          <span className="dnx-nav-label">{d.label}</span>
+                          {isRunning ? (
+                            <Loader2 size={10} className="animate-spin text-primary" />
+                          ) : isGenerated ? (
+                            <span className="dnx-nav-state bg-emerald-400" />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </nav>
+                </div>
+              </aside>
+
+              {/* 章节流：每章一个完整分析面板 */}
+              <div className="min-w-0 flex-1">
+                {dimensions.map((d, i) => (
+                  <section key={d.code} ref={register(i)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                    <div className="mb-3 flex items-center gap-2 text-[10.5px] uppercase tracking-wider text-muted-foreground">
+                      <span className="font-mono">{String(i + 1).padStart(2, "0")}</span>
+                      <span className="h-px flex-1 bg-border" />
+                      <span>{d.labelEn}</span>
+                    </div>
+                    <DimensionPanel
+                      dimension={d}
+                      shopId={selectedShopId}
+                      cachedReport={reportCache[d.code]}
+                      isRunning={runningSet.has(d.code)}
+                      onReportGenerated={handleReportGenerated}
+                      onAnalysisStart={handleAnalysisStart}
+                      onAnalysisEnd={handleAnalysisEnd}
+                      pageKey={pageKey}
+                    />
+                  </section>
+                ))}
+              </div>
+            </div>
+          </div>
         )}
-      </div>
       </div>
     </div>
   );

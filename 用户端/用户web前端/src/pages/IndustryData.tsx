@@ -41,6 +41,7 @@ import DynamicChart from "@/components/industry/DynamicChart";
 import DataTable from "@/components/industry/DataTable";
 import { DataHint } from "@/components/DataHint";
 import { formatDateTime } from "@/lib/date-format";
+import { useSectionScroll } from "@/hooks/useSectionScroll";
 import logoBrand from "../assets/logo-dark-horizontal.png";
 import logoBrandLight from "../assets/logo-horizontal.png";
 
@@ -1674,6 +1675,12 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
     }
   };
 
+  // 单页长滚动：章节纵向排布，左侧目录吸顶跟随（生成中的进度页仍为独立瞬态视图）
+  const { containerRef, register, activeIndex, scrollTo } = useSectionScroll(VISIBLE_CHAPTERS.length, {
+    offset: 96,
+    ready: !!data,
+  });
+
   // ===== 生成中：实时进度面板 + 已就绪章节渐进展示 =====
   if (generating) {
     const completedBatches = INDUSTRY_BATCHES.filter(
@@ -1876,35 +1883,32 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
     return <IndustryBindingView isDark={isDark} />;
   }
 
-  const activeChapterConfig = VISIBLE_CHAPTERS.find((c) => c.id === activeChapter) ?? VISIBLE_CHAPTERS[0];
-
-  // 已生成章节集合：供左栏副导航显示状态圆点与「x/12 已生成」进度
+  // 已生成章节集合：供目录显示状态圆点与「x/12 已生成」进度
   const generatedChapters = new Set(
     data ? VISIBLE_CHAPTERS.filter((c) => hasChapterText(c, data)).map((c) => c.id) : []
   );
 
-  // 左栏副导航头部：生成入口已收敛到顶部「一键生成全部」（2026-11-04），仅保留进度状态
-  const chapterNavHeader = (
-    <div className="text-[10.5px] text-muted-foreground text-center mt-1.5">
-      {regenChapter === activeChapterConfig.id
-        ? `正在重新分析「${activeChapterConfig.label}」…`
-        : `${generatedChapters.size}/${VISIBLE_CHAPTERS.length} 已生成`}
-    </div>
-  );
-
   return (
-    <div className="h-full flex overflow-hidden">
-      {/* 章节副导航（左栏）：有数据时固定在左侧，右栏内容独立滚动 */}
-      {data && (
-        <ChapterSideNav
-          activeId={activeChapterConfig.id}
-          onSelect={setActiveChapter}
-          dotSet={generatedChapters}
-          header={chapterNavHeader}
-        />
-      )}
-
-      <div className="max-w-7xl w-full mx-auto min-w-0 overflow-y-auto px-6 py-6">
+    <>
+    <div ref={containerRef} className="dnx-scroll-root h-full overflow-y-auto">
+      <div className="max-w-7xl w-full mx-auto min-w-0 px-6 py-6 pb-24">
+        {/* 窄屏：吸顶横向章节条 */}
+        {data && (
+          <div className="dnx-mobile-nav lg:hidden">
+            <div className="dnx-mobile-nav-track">
+              {VISIBLE_CHAPTERS.map((c, i) => (
+                <button
+                  key={c.id}
+                  onClick={() => scrollTo(i)}
+                  className={`dnx-mobile-nav-chip ${activeIndex === i ? "is-active" : ""}`}
+                >
+                  <span className="dnx-nav-dot" />
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {/* 头部：行业信息 + 生成按钮 */}
         <div className="flex items-center justify-between mb-6">
           <div>
@@ -2013,44 +2017,103 @@ export default function IndustryData({ isDark }: IndustryDataPageProps) {
           </div>
         )}
 
-        {/* 数据展示：关键指标卡片 + 当前章节正文（章节切换见左栏副导航） */}
+        {/* 数据展示：左侧目录 + 全部章节连续长滚动 */}
         {data && (
-          <>
-            {/* 关键指标卡片 */}
-            {data.metricsJson && (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
-                {renderMetrics(data.metricsJson)}
+          <div className="lg:flex lg:gap-8">
+            {/* 桌面：左侧目录吸顶 */}
+            <aside className="hidden lg:block w-52 flex-shrink-0">
+              <div className="dnx-section-nav pt-4">
+                <div className="mb-1 px-1.5 text-xs font-bold text-foreground">行业章节</div>
+                <div className="mb-3 px-1.5 text-[10.5px] text-muted-foreground">
+                  {generatedChapters.size}/{VISIBLE_CHAPTERS.length} 已生成
+                </div>
+                <nav className="space-y-1">
+                  {VISIBLE_CHAPTERS.map((c, i) => {
+                    const CIcon = c.icon;
+                    const isGenerated = generatedChapters.has(c.id);
+                    const isRegening = regenChapter === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        onClick={() => scrollTo(i)}
+                        className={`dnx-nav-item ${activeIndex === i ? "is-active" : ""}`}
+                      >
+                        <span className="dnx-nav-dot" />
+                        <span className="dnx-nav-index">{String(i + 1).padStart(2, "0")}</span>
+                        <CIcon size={12} className="flex-shrink-0 opacity-70" />
+                        <span className="dnx-nav-label">{c.label}</span>
+                        {isRegening ? (
+                          <Loader2 size={10} className="animate-spin text-primary" />
+                        ) : isGenerated ? (
+                          <span className="dnx-nav-state bg-emerald-400" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </nav>
               </div>
-            )}
+            </aside>
 
-            {/* 章节内容（重新分析中时切换为进度占位） */}
-            {regenChapter === activeChapterConfig.id ? (
-              <RegenProgressPanel
-                chapterLabel={activeChapterConfig.label}
-                charCount={regenChars}
-              />
-            ) : (
-              <ChapterContent chapter={activeChapterConfig} data={data} typewriter={isFresh} />
-            )}
-          </>
+            {/* 章节流 */}
+            <div className="min-w-0 flex-1">
+              {data.metricsJson && (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-8">
+                  {renderMetrics(data.metricsJson)}
+                </div>
+              )}
+              {VISIBLE_CHAPTERS.map((c, i) => {
+                const CIcon = c.icon;
+                const hasText = hasChapterText(c, data);
+                const isRegening = regenChapter === c.id;
+                return (
+                  <section key={c.id} ref={register(i)} className="dnx-reveal scroll-mt-24 pb-10 lg:pb-14">
+                    <div className="mb-3 flex items-center gap-2 text-muted-foreground">
+                      <span className="font-mono text-[10.5px]">{String(i + 1).padStart(2, "0")}</span>
+                      <CIcon size={14} className="text-primary" />
+                      <h3 className="text-sm font-bold text-foreground">{c.label}</h3>
+                      <span className="h-px flex-1 bg-border" />
+                      <span className="text-[10.5px] uppercase tracking-wider">{c.labelEn}</span>
+                      {isRegening ? (
+                        <span className="text-[10.5px] text-primary">重新分析中</span>
+                      ) : hasText ? (
+                        <span className="text-[10.5px] text-emerald-400">已生成</span>
+                      ) : (
+                        <span className="text-[10.5px] text-muted-foreground">未生成</span>
+                      )}
+                    </div>
+                    {isRegening ? (
+                      <RegenProgressPanel chapterLabel={c.label} charCount={regenChars} />
+                    ) : hasText ? (
+                      <ChapterContent chapter={c} data={data} typewriter={isFresh} />
+                    ) : (
+                      <div className="text-center py-12 text-muted-foreground text-sm bg-card border border-border rounded-2xl">
+                        该章节暂无数据
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          </div>
         )}
       </div>
-
-      {/* 联系客服弹窗：行业/细分行业变更由客服维护 */}
-      <ContactSupportDialog
-        open={contactDialogOpen}
-        onClose={() => setContactDialogOpen(false)}
-        isDark={isDark}
-      />
-
-      {/* 刷新今日数据二次确认 */}
-      <ConfirmReloadDialog
-        open={confirmRefreshOpen}
-        onClose={() => setConfirmRefreshOpen(false)}
-        onConfirm={handleGenerate}
-        isDark={isDark}
-      />
     </div>
+
+    {/* 联系客服弹窗：行业/细分行业变更由客服维护 */}
+    <ContactSupportDialog
+      open={contactDialogOpen}
+      onClose={() => setContactDialogOpen(false)}
+      isDark={isDark}
+    />
+
+    {/* 刷新今日数据二次确认 */}
+    <ConfirmReloadDialog
+      open={confirmRefreshOpen}
+      onClose={() => setConfirmRefreshOpen(false)}
+      onConfirm={handleGenerate}
+      isDark={isDark}
+    />
+    </>
   );
 }
 

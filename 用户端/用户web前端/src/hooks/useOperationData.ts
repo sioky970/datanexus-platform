@@ -134,6 +134,9 @@ export function useOperationData(dateRange?: DateRange | null) {
   const [searchKeywordRanking, setSearchKeywordRanking] = useState<OperationFactRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // 店铺口径是否已确认（/api/shops 返回或失败）。未确认又没有缓存时先不发请求，
+  // 避免先用 __default__ 拉一轮、拿到真实 shopId 后再整轮重拉。
+  const [shopReady, setShopReady] = useState(false);
   // 对比期数据
   const [compareTx, setCompareTx] = useState<OperationFactRow[]>([]);
   const [comparePd, setComparePd] = useState<OperationFactRow[]>([]);
@@ -175,6 +178,8 @@ export function useOperationData(dateRange?: DateRange | null) {
         }
       } catch (e: any) {
         if (!cancelled && !cached) setError(e?.message || "获取店铺失败");
+      } finally {
+        if (!cancelled) setShopReady(true);
       }
     })();
     return () => { cancelled = true; };
@@ -250,9 +255,11 @@ export function useOperationData(dateRange?: DateRange | null) {
   }, []);
 
   useEffect(() => {
+    // 店铺口径未确认且无缓存 → 先等 /api/shops，避免 __default__ 与真实 shopId 两轮请求
+    if (!shopReady && !shopId) return;
     // 无店铺时用 __default__ 取数（Dashboard 能在录入后立即刷新展示）
     fetchAll(shopId || undefined, dateRange);
-  }, [shopId, dateRange, fetchAll]);
+  }, [shopId, shopReady, dateRange, fetchAll]);
 
   // 监听跨页面数据刷新事件（如 AIReportAnalysis 录入成功后触发）
   useEffect(() => {

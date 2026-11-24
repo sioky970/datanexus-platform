@@ -22,7 +22,7 @@ import ForesightPanel from "./ForesightPanel";
 import { TODAY_FLOW, filterDomains, type StarDomain, type StarPage } from "./page-tree";
 import "./star-map.css";
 
-/** 谋势下的虚拟行星 → 面板 tab 序号（0 时间节点 / 1 机会窗口 / 2 行动建议） */
+/** 谋势下的虚拟行星 → 面板章节序号（0 时间节点 / 1 机会窗口 / 2 行动建议） */
 const VIRTUAL_TAB: Record<string, number> = {
   "foresight-calendar": 0,
   "foresight-window": 1,
@@ -644,8 +644,7 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
       {/* 谋势预判面板（虚拟页，后端未上线，本地模拟数据） */}
       {foresightTab !== null && (
         <ForesightPanel
-          tab={foresightTab}
-          onTabChange={(i) => setForesightTab(i)}
+          initialSection={foresightTab}
           onClose={() => setForesightTab(null)}
         />
       )}

@@ -65,6 +65,7 @@ import {
 } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
 import { DataHint } from "@/components/DataHint"
+import { useSectionScroll } from "@/hooks/useSectionScroll"
 
 // ── 类目配置 ──
 
@@ -294,6 +295,27 @@ function ChartTooltip({ active, payload, label }: ChartTooltipProps) {
   )
 }
 
+// ── 页面章节（单页长滚动 + 左侧目录）──
+
+const SECTIONS = [
+  { key: "core", label: "今日核心指标", labelEn: "Today Core" },
+  { key: "multi", label: "今日多维数据", labelEn: "Multi Metrics" },
+  { key: "yearly", label: "年度统计", labelEn: "Yearly Stats" },
+  { key: "curve", label: "年度指数曲线", labelEn: "Annual Curve" },
+  { key: "category", label: "类目指数对比", labelEn: "Category" },
+  { key: "detail", label: "近期数据明细", labelEn: "Daily Detail" },
+] as const
+
+function SectionHead({ index, labelEn }: { index: number; labelEn: string }) {
+  return (
+    <div className="text-muted-foreground mb-3 flex items-center gap-2 text-[10.5px] tracking-wider uppercase">
+      <span className="font-mono">{String(index).padStart(2, "0")}</span>
+      <span className="bg-border h-px flex-1" />
+      <span>{labelEn}</span>
+    </div>
+  )
+}
+
 // ── 主组件 ──
 
 interface MarketIndexPageProps {
@@ -435,6 +457,15 @@ export default function MarketIndex({}: MarketIndexPageProps) {
 
   const stats = data?.stats
 
+  // 单页长滚动：滚动容器 + 章节注册 + 目录高亮
+  const { containerRef, register, activeIndex, scrollTo } = useSectionScroll(
+    SECTIONS.length,
+    {
+      offset: 88,
+      ready: !isLoading && !isError && !isNoBinding && !!data,
+    }
+  )
+
   // 今日综合指数相对年度均值的百分比位置（用于「较年度均值」指标卡）
   const vsYearAvg =
     hasTodayIndex && stats?.avg && stats.avg > 0
@@ -442,9 +473,13 @@ export default function MarketIndex({}: MarketIndexPageProps) {
       : null
 
   return (
-    <div className="h-full overflow-y-auto scrollbar-thin space-y-6 p-6">
+    <div
+      ref={containerRef}
+      className="dnx-scroll-root h-full overflow-y-auto scrollbar-thin"
+    >
+      <div className="mx-auto w-full max-w-[1440px] px-4 pt-4 pb-24 lg:px-8">
       {/* 顶栏 */}
-      <div className="flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold">市场指数监控</h2>
           <p className="text-muted-foreground text-xs">Market Index</p>
@@ -501,9 +536,9 @@ export default function MarketIndex({}: MarketIndexPageProps) {
         </Card>
       ) : (
         <>
-          {/* 生成中提示条 */}
+          {/* 生成中提示条（全局状态） */}
           {isGenerating && (
-            <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2.5">
+            <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2.5">
               <Loader2 className="size-4 animate-spin text-amber-500" />
               <span className="text-sm text-amber-600 dark:text-amber-400">
                 {data?.message || `正在生成今日 ${data?.industryName || ""} 市场指数，请稍候…`}
@@ -511,6 +546,54 @@ export default function MarketIndex({}: MarketIndexPageProps) {
             </div>
           )}
 
+          {/* 窄屏：吸顶横向章节条 */}
+          <div className="dnx-mobile-nav lg:hidden">
+            <div className="dnx-mobile-nav-track">
+              {SECTIONS.map((s, i) => (
+                <button
+                  key={s.key}
+                  onClick={() => scrollTo(i)}
+                  className={`dnx-mobile-nav-chip ${activeIndex === i ? "is-active" : ""}`}
+                >
+                  <span className="dnx-nav-dot" />
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="lg:flex lg:gap-8">
+            {/* 桌面：左侧目录吸顶 */}
+            <aside className="hidden w-52 flex-shrink-0 lg:block">
+              <div className="dnx-section-nav pt-2">
+                <div className="mb-3 flex items-center gap-2 px-1.5">
+                  <BarChart3 size={14} className="text-primary" />
+                  <span className="text-foreground text-xs font-bold">市场指数监控</span>
+                </div>
+                <div className="text-muted-foreground mb-3 px-1.5 text-[10.5px]">
+                  {data?.today ?? ""}
+                  {data?.industryName ? ` · ${data.industryName}` : ""}
+                </div>
+                <nav className="space-y-1">
+                  {SECTIONS.map((s, i) => (
+                    <button
+                      key={s.key}
+                      onClick={() => scrollTo(i)}
+                      className={`dnx-nav-item ${activeIndex === i ? "is-active" : ""}`}
+                    >
+                      <span className="dnx-nav-dot" />
+                      <span className="dnx-nav-index">{String(i + 1).padStart(2, "0")}</span>
+                      <span className="dnx-nav-label">{s.label}</span>
+                    </button>
+                  ))}
+                </nav>
+              </div>
+            </aside>
+
+            {/* 章节流 */}
+            <div className="min-w-0 flex-1">
+              <section ref={register(0)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                <SectionHead index={1} labelEn={SECTIONS[0].labelEn} />
           {/* 今日核心指标 */}
           <div>
             <div className="mb-3 flex items-center gap-2">
@@ -609,7 +692,10 @@ export default function MarketIndex({}: MarketIndexPageProps) {
               </Card>
             </DataHint>
           </div>
+              </section>
 
+              <section ref={register(1)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                <SectionHead index={2} labelEn={SECTIONS[1].labelEn} />
           {/* 今日多维数据 */}
           <div>
             <div className="mb-3 flex items-center gap-2">
@@ -710,7 +796,10 @@ export default function MarketIndex({}: MarketIndexPageProps) {
               </Card>
             </DataHint>
           </div>
+              </section>
 
+              <section ref={register(2)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                <SectionHead index={3} labelEn={SECTIONS[2].labelEn} />
           {/* 年度统计 */}
           <div>
             <h3 className="mb-3 text-sm font-semibold">年度统计</h3>
@@ -787,7 +876,10 @@ export default function MarketIndex({}: MarketIndexPageProps) {
               </Card>
             </DataHint>
           </div>
+              </section>
 
+              <section ref={register(3)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                <SectionHead index={4} labelEn={SECTIONS[3].labelEn} />
           {/* 主图表：年度综合指数曲线 */}
           <DataHint>
           <Card>
@@ -853,7 +945,10 @@ export default function MarketIndex({}: MarketIndexPageProps) {
             </CardContent>
           </Card>
           </DataHint>
+              </section>
 
+              <section ref={register(4)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                <SectionHead index={5} labelEn={SECTIONS[4].labelEn} />
           {/* 类目对比图 */}
           <DataHint>
           <Card>
@@ -917,7 +1012,10 @@ export default function MarketIndex({}: MarketIndexPageProps) {
             </CardContent>
           </Card>
           </DataHint>
+              </section>
 
+              <section ref={register(5)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                <SectionHead index={6} labelEn={SECTIONS[5].labelEn} />
           {/* 数据表 */}
           <Card>
             <CardHeader>
@@ -975,8 +1073,12 @@ export default function MarketIndex({}: MarketIndexPageProps) {
               </Table>
             </CardContent>
           </Card>
+              </section>
+            </div>
+          </div>
         </>
       )}
+      </div>
     </div>
   )
 }

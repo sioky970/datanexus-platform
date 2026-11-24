@@ -40,6 +40,27 @@ import { renderMarkdown, type DimItem } from "@/components/AnalysisPanel"
 import { executeAnalysis, fetchLatestReport, extractMarkdownFromOutput, resolveReportShopId } from "@/lib/report-api"
 import { formatDateTime } from "@/lib/date-format"
 import { fetchClientVersion } from "@/lib/client-api"
+import { useSectionScroll } from "@/hooks/useSectionScroll"
+
+// ── 页面章节（单页长滚动 + 左侧目录）──
+
+const SECTIONS = [
+  { key: "overview", label: "概览指标", labelEn: "Overview" },
+  { key: "layers", label: "热度分层", labelEn: "Layers" },
+  { key: "top", label: "搜索热度 TOP 10", labelEn: "Top Search" },
+  { key: "table", label: "热搜词明细", labelEn: "Ranking" },
+  { key: "report", label: "AI 分析报告", labelEn: "AI Report" },
+] as const
+
+function SectionHead({ index, labelEn }: { index: number; labelEn: string }) {
+  return (
+    <div className="text-muted-foreground mb-3 flex items-center gap-2 text-[10.5px] tracking-wider uppercase">
+      <span className="font-mono">{String(index).padStart(2, "0")}</span>
+      <span className="bg-border h-px flex-1" />
+      <span>{labelEn}</span>
+    </div>
+  )
+}
 
 interface Props {
   isDark?: boolean
@@ -278,10 +299,23 @@ const KeywordAnalysis = ({ isDark = false }: Props) => {
   const kwDate = data?.date || ""
   const industryLabel = [data?.industryName, data?.subIndustry].filter(Boolean).join(" · ")
 
+  // 章节：无采集数据时只保留「概览（空态）」与「AI 报告」两章，避免目录指向空章节
+  const hasRows = rows.length > 0
+  const sections: ReadonlyArray<{ key: string; label: string; labelEn: string }> = hasRows
+    ? SECTIONS
+    : [SECTIONS[0], SECTIONS[4]]
+  const reportIndex = sections.length - 1
+
+  // 单页长滚动：滚动容器 + 章节注册 + 目录高亮
+  const { containerRef, register, activeIndex, scrollTo } = useSectionScroll(
+    sections.length,
+    { offset: 88, ready: !isLoading }
+  )
+
   return (
-    <div className={`h-full overflow-auto ${isDark ? "bg-slate-950" : "bg-slate-50"}`}>
-      <div className="p-4 sm:p-6 space-y-6 max-w-[1600px] mx-auto">
-        <div className="flex items-center justify-between">
+    <div ref={containerRef} className={`dnx-scroll-root h-full overflow-y-auto ${isDark ? "bg-slate-950" : "bg-slate-50"}`}>
+      <div className="mx-auto w-full max-w-[1440px] px-4 pt-4 pb-24 lg:px-8">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className={`text-lg font-bold ${isDark ? "text-white" : "text-slate-900"}`}>关键词分析</h2>
             <p className={`text-xs ${isDark ? "text-slate-500" : "text-slate-400"}`}>
@@ -311,7 +345,7 @@ const KeywordAnalysis = ({ isDark = false }: Props) => {
         </div>
 
         {isError && (
-          <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/5 px-4 py-3 text-xs text-rose-400">
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/5 px-4 py-3 text-xs text-rose-400">
             <AlertCircle size={14} />热搜词数据加载失败，请稍后重试
           </div>
         )}
@@ -321,7 +355,56 @@ const KeywordAnalysis = ({ isDark = false }: Props) => {
             <Loader2 className="size-5 animate-spin mx-auto mb-2 text-rose-400" />
             加载行业热搜词数据中…
           </div>
-        ) : rows.length === 0 ? (
+        ) : (
+          <>
+            {/* 窄屏：吸顶横向章节条 */}
+            <div className="dnx-mobile-nav lg:hidden">
+              <div className="dnx-mobile-nav-track">
+                {sections.map((s, i) => (
+                  <button
+                    key={s.key}
+                    onClick={() => scrollTo(i)}
+                    className={`dnx-mobile-nav-chip ${activeIndex === i ? "is-active" : ""}`}
+                  >
+                    <span className="dnx-nav-dot" />
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:flex lg:gap-8">
+              {/* 桌面：左侧目录吸顶 */}
+              <aside className="hidden w-52 flex-shrink-0 lg:block">
+                <div className="dnx-section-nav pt-2">
+                  <div className="mb-3 flex items-center gap-2 px-1.5">
+                    <Flame size={14} className="text-rose-400" />
+                    <span className={`text-xs font-bold ${isDark ? "text-white" : "text-slate-900"}`}>关键词分析</span>
+                  </div>
+                  <div className={`mb-3 px-1.5 text-[10.5px] ${isDark ? "text-slate-500" : "text-slate-400"}`}>
+                    {kwDate ? `采集于 ${kwDate}` : "行业热搜词榜"}
+                  </div>
+                  <nav className="space-y-1">
+                    {sections.map((s, i) => (
+                      <button
+                        key={s.key}
+                        onClick={() => scrollTo(i)}
+                        className={`dnx-nav-item ${activeIndex === i ? "is-active" : ""}`}
+                      >
+                        <span className="dnx-nav-dot" />
+                        <span className="dnx-nav-index">{String(i + 1).padStart(2, "0")}</span>
+                        <span className="dnx-nav-label">{s.label}</span>
+                      </button>
+                    ))}
+                  </nav>
+                </div>
+              </aside>
+
+              {/* 章节流 */}
+              <div className="min-w-0 flex-1">
+                <section ref={register(0)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                  <SectionHead index={1} labelEn={SECTIONS[0].labelEn} />
+                  {rows.length === 0 ? (
           <div className={`rounded-2xl border p-12 text-center ${isDark ? "bg-slate-900/60 border-slate-800" : "bg-white border-slate-200"}`}>
             <Flame className="size-8 text-muted-foreground/40 mx-auto mb-2" />
             <div className="text-sm font-medium mb-1">暂无热搜词数据</div>
@@ -338,8 +421,8 @@ const KeywordAnalysis = ({ isDark = false }: Props) => {
               </a>
             ) : null}
           </div>
-        ) : (
-          <>
+                  ) : (
+                    <>
             {/* 概览指标 */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               {[
@@ -358,6 +441,14 @@ const KeywordAnalysis = ({ isDark = false }: Props) => {
               ))}
             </div>
 
+                    </>
+                  )}
+                </section>
+
+                {hasRows && (
+                  <>
+                    <section ref={register(1)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                      <SectionHead index={2} labelEn={SECTIONS[1].labelEn} />
             {/* 热度分层 + 机会词分级 */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               <DataHint className="lg:col-span-2">
@@ -431,6 +522,10 @@ const KeywordAnalysis = ({ isDark = false }: Props) => {
               </DataHint>
             </div>
 
+                    </section>
+
+                    <section ref={register(2)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                      <SectionHead index={3} labelEn={SECTIONS[2].labelEn} />
             {/* 搜索热度 TOP10 */}
             <DataHint>
               <div className={`rounded-2xl border p-4 sm:p-5 ${isDark ? "bg-slate-900/60 border-slate-800" : "bg-white border-slate-200"}`}>
@@ -457,6 +552,10 @@ const KeywordAnalysis = ({ isDark = false }: Props) => {
               </div>
             </DataHint>
 
+                    </section>
+
+                    <section ref={register(3)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                      <SectionHead index={4} labelEn={SECTIONS[3].labelEn} />
             {/* 热搜词明细 */}
             <Card>
               <CardHeader>
@@ -537,10 +636,13 @@ const KeywordAnalysis = ({ isDark = false }: Props) => {
                 </div>
               </CardContent>
             </Card>
-          </>
-        )}
+                    </section>
+                  </>
+                )}
 
-        {/* AI 关键词分析报告 */}
+                {/* AI 关键词分析报告 */}
+                <section ref={register(reportIndex)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                  <SectionHead index={reportIndex + 1} labelEn={SECTIONS[4].labelEn} />
         <div className={`rounded-2xl border ${isDark ? "bg-slate-900/60 border-slate-800" : "bg-white border-slate-200"}`}>
           <div className={`p-4 sm:p-5 border-b flex items-center justify-between ${isDark ? "border-slate-800" : "border-slate-200"}`}>
             <div className="flex items-center gap-2">
@@ -563,6 +665,11 @@ const KeywordAnalysis = ({ isDark = false }: Props) => {
             )}
           </div>
         </div>
+                </section>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   )

@@ -34,6 +34,19 @@ const FLOW_SOURCE_TYPE = "flow_daily";
 // 日期检索上限：daily-raw/dates 后端 limit 上限 365；近90天/上月等预设
 // 范围可能超过 30 天，提高到 90 保证「近90天」「上月」等检索范围数据完整。
 const FLOW_LIMIT = 90;
+// 单日明细请求超时：daily-raw 单条约 140KB，偶发 4-5s；超过 15s 视为失败，避免 loading 挂死
+const DAILY_RAW_TIMEOUT_MS = 15_000;
+// 同 URL 短期复用：/app 下多个页面各自调用本 hook，同一日期不再重复拉取
+const RAW_TTL_MS = 30_000;
+const rawCache = new Map<string, { at: number; data: FlowDailyRecord }>();
+
+async function fetchDailyRaw(url: string): Promise<FlowDailyRecord> {
+  const hit = rawCache.get(url);
+  if (hit && Date.now() - hit.at < RAW_TTL_MS) return hit.data;
+  const data = await apiJSON<FlowDailyRecord>(url, undefined, { timeoutMs: DAILY_RAW_TIMEOUT_MS });
+  rawCache.set(url, { at: Date.now(), data });
+  return data;
+}
 
 export function useFlowDaily(dateRange?: DateRange | null) {
   // 直接从缓存初始化 shopId，避免首渲染空 shopId 先发一波请求
@@ -53,6 +66,8 @@ export function useFlowDaily(dateRange?: DateRange | null) {
   const [fallbackDate, setFallbackDate] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // 店铺口径是否已确认；未确认且无缓存时不发 __default__ 预请求
+  const [shopReady, setShopReady] = useState(false);
 
   // Step 1: 校验/纠正 shopId（复用 /api/shops）
   const fetchShop = useCallback(async () => {
@@ -71,6 +86,8 @@ export function useFlowDaily(dateRange?: DateRange | null) {
       }
     } catch {
       // 静默：沿用缓存 shopId
+    } finally {
+      setShopReady(true);
     }
   }, []);
 
@@ -101,7 +118,7 @@ export function useFlowDaily(dateRange?: DateRange | null) {
           setFallbackDate("");
           return;
         }
-        const rec = await apiJSON<FlowDailyRecord>(
+        const rec = await fetchDailyRaw(
           `/api/operation-data/daily-raw?date=${lastDate}&sourceType=${FLOW_SOURCE_TYPE}&shopId=${encodeURIComponent(effectiveSid)}${cacheBust}`
         ).catch(() => null as unknown as FlowDailyRecord);
         const valid = rec && rec.found ? [rec] : [];
@@ -113,7 +130,7 @@ export function useFlowDaily(dateRange?: DateRange | null) {
       }
       setFallbackDate("");
       const recs = await Promise.all(inRange.map(x =>
-        apiJSON<FlowDailyRecord>(
+        fetchDailyRaw(
           `/api/operation-data/daily-raw?date=${x.date}&sourceType=${FLOW_SOURCE_TYPE}&shopId=${encodeURIComponent(effectiveSid)}${cacheBust}`
         ).catch(() => null as unknown as FlowDailyRecord)
       ));
@@ -137,8 +154,9 @@ export function useFlowDaily(dateRange?: DateRange | null) {
   }, [fetchShop]);
 
   useEffect(() => {
+    if (!shopReady && !shopId) return;
     void fetchData(shopId || undefined);
-  }, [shopId, fetchData]);
+  }, [shopId, shopReady, fetchData]);
 
   // 监听跨页面刷新事件（采集/上传完成后通知刷新）
   useEffect(() => {

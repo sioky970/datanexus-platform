@@ -6,6 +6,7 @@ import {
 import { RefreshCw, AlertCircle, ArrowLeftRight, History, Sparkles, Loader2, FileText, Route } from "lucide-react";
 import { useOperationData, metricNum } from "@/hooks/useOperationData";
 import { useFlowDaily } from "@/hooks/useFlowDaily";
+import { useSectionScroll } from "@/hooks/useSectionScroll";
 import { flowGroupItems, flowNum } from "@/lib/flowMetric";
 import DateRangeSelector from "@/components/DateRangeSelector";
 import type { DateRange } from "@/components/DateRangeSelector";
@@ -37,6 +38,13 @@ export const CHANNEL_ANALYSIS_DIMENSIONS: DimItem[] = [
 const REANALYZE_DIM = CHANNEL_ANALYSIS_DIMENSIONS[0];
 
 const CHART_COLORS = ["#6366f1", "#10b981", "#f59e0b", "#ef4444", "#a855f7", "#94a3b8", "#3b82f6", "#ec4899"];
+
+// ── 单页长滚动章节（左侧目录 / 窄屏章节条共用同一份顺序）──
+const CHANNEL_SECTIONS = [
+  { key: "mix", label: "渠道结构", labelEn: "Channel Mix" },
+  { key: "ads", label: "广告渠道", labelEn: "Ad Channels" },
+  { key: "report", label: "AI 分析报告", labelEn: "AI Report" },
+] as const;
 
 const ChartTooltip = ({ active, payload, label }: { active?: boolean; payload?: Array<{ name: string; value: number; color: string }>; label?: string }) => {
   if (!active || !payload?.length) return null;
@@ -168,6 +176,18 @@ const ChannelAnalysis = ({ isDark = false, onNavigate }: Props) => {
     const dates = trafficChannelSummary.map(r => r.factDate || "").filter(Boolean).sort();
     return dates.length > 0 ? dates[dates.length - 1] : "";
   }, [fd, trafficChannelSummary]);
+
+  // 章节清单：广告渠道无记录时不占章节（目录与章节流共用同一份顺序）
+  const sections = useMemo(
+    () => CHANNEL_SECTIONS.filter(s => adChannelRows.length > 0 || s.key !== "ads"),
+    [adChannelRows.length],
+  );
+
+  // 单页长滚动：整页唯一的滚动容器 + 章节高亮/跳转
+  const { containerRef, register, activeIndex, scrollTo } = useSectionScroll(sections.length, {
+    offset: 88,
+    ready: !loading && !flow.loading,
+  });
 
   const gridColor = isDark ? "rgba(30,41,59,1)" : "rgba(226,232,240,1)";
   const axisColor = isDark ? "rgba(148,163,184,1)" : "rgba(100,116,139,1)";
@@ -402,10 +422,10 @@ const ChannelAnalysis = ({ isDark = false, onNavigate }: Props) => {
   }
 
   return (
-    <div className={`h-full overflow-auto ${isDark ? "bg-slate-950" : "bg-slate-50"}`}>
-      <div className="p-4 sm:p-6 space-y-6 max-w-[1600px] mx-auto">
+    <div ref={containerRef} className={`dnx-scroll-root h-full overflow-y-auto ${isDark ? "bg-slate-950" : "bg-slate-50"}`}>
+      <div className="mx-auto w-full max-w-[1600px] px-4 sm:px-6 pb-24 pt-4">
         {flow.fallbackDate && <div className={`flex items-center gap-2 px-4 py-3 rounded-xl text-sm ${isDark ? "bg-sky-900/30 text-sky-400 border border-sky-800" : "bg-sky-50 text-sky-700 border border-sky-200"}`}><History size={16} />当前时间范围内暂无采集记录，展示最近一次采集（{flow.fallbackDate}）的数据</div>}
-        <div className="flex items-center justify-between">
+        <div className="mb-4 mt-2 flex items-center justify-between gap-3">
           <div>
             <h2 className={`text-lg font-bold ${isDark ? "text-white" : "text-slate-900"}`}>渠道分析</h2>
             <p className={`text-xs mt-0.5 ${isDark ? "text-slate-400" : "text-slate-500"}`}>
@@ -418,110 +438,161 @@ const ChannelAnalysis = ({ isDark = false, onNavigate }: Props) => {
           </div>
         </div>
 
-        {/* Pie + Bar Row */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* Large Pie */}
-          <DataHint className="lg:col-span-1">
-          <div className={`lg:col-span-1 rounded-2xl border p-4 sm:p-5 ${isDark ? "bg-slate-900/60 border-slate-800" : "bg-white border-slate-200"}`}>
-            <h3 className={`text-sm font-semibold mb-3 ${isDark ? "text-white" : "text-slate-900"}`}>{pvWeighted ? "浏览渠道占比" : "访客渠道占比"}</h3>
-            {pieItems.length > 0 ? (
-              <div className="flex flex-col items-center">
-                <ResponsiveContainer width="100%" height={220}>
-                  <PieChart>
-                    <Pie data={pieData} cx="50%" cy="50%" innerRadius={50} outerRadius={90} paddingAngle={3} dataKey="piePct"
-                      label={({ name, percent }: any) => {
-                        const pct = percent || 0;
-                        return pct >= 0.06 ? `${name} ${Math.round(pct * 100)}%` : "";
-                      }} labelLine={false} style={{ fontSize: 11.5 }}>
-                      {pieData.map((d: any, i: number) => <Cell key={i} fill={(d as any).blank ? "#94a3b8" : CHART_COLORS[i % CHART_COLORS.length]} />)}
-                    </Pie>
-                    <Tooltip content={({ active, payload }: any) => {
-                      if (!active || !payload?.length) return null;
-                      const d = payload[0].payload;
-                      return <div className="bg-card border border-border rounded-xl p-3 shadow-card text-xs"><p className="font-semibold">{d.name}</p><p className="text-muted-foreground">{pvWeighted ? "浏览" : "访客"}占比 {fmtPct(d.piePct)}{d.valueIdx > 0 ? ` · ${pvWeighted ? "浏览" : "访客"}指数 ${d.valueIdx}` : ""}</p></div>;
-                    }} />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="w-full mt-3 space-y-1.5">
-                  {pieItems.map((c, i) => {
-                    const pct = c.pct > 0 ? c.pct : (totalWeight > 0 ? Math.round((c.value / totalWeight) * 100) : 0);
-                    return (
-                      <div key={i} className="flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{ background: CHART_COLORS[i % CHART_COLORS.length] }} /><span className="text-muted-foreground">{c.name}</span></div>
-                        <div className="flex items-center gap-2"><span className={`text-[11.5px] px-1.5 py-0.5 rounded ${isDark ? "bg-slate-800 text-slate-400" : "bg-slate-100 text-slate-500"}`} title={pvWeighted ? "渠道浏览量占比（按采集渠道重算）" : "商智官方渠道占比（分母含全部渠道）"}>{fmtPct(pct)}</span>{c.valueIdx > 0 && <span className="text-[11.5px] text-muted-foreground" title={`${pvWeighted ? "引入商详浏览量" : "引入商详访客数"}指数（最高渠道=100）`}>{pvWeighted ? "浏览" : "访客"}指数 {c.valueIdx}</span>}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : <div className="h-[220px] flex items-center justify-center text-xs text-muted-foreground">暂无渠道数据</div>}
+        {/* 窄屏：吸顶横向章节条 */}
+        <div className="dnx-mobile-nav lg:hidden">
+          <div className="dnx-mobile-nav-track">
+            {sections.map((s, i) => (
+              <button key={s.key} onClick={() => scrollTo(i)} className={`dnx-mobile-nav-chip ${activeIndex === i ? "is-active" : ""}`}>
+                <span className="dnx-nav-dot" />
+                {s.label}
+              </button>
+            ))}
           </div>
-          </DataHint>
-
-          {/* Horizontal Bar */}
-          <DataHint className="lg:col-span-2">
-          <div className={`lg:col-span-2 rounded-2xl border p-4 sm:p-5 ${isDark ? "bg-slate-900/60 border-slate-800" : "bg-white border-slate-200"}`}>
-            <h3 className={`text-sm font-semibold mb-4 ${isDark ? "text-white" : "text-slate-900"}`}>{pvWeighted ? "各渠道浏览量指数对比" : "各渠道访客量指数对比"}</h3>
-            {barData.length > 0 ? (
-              <ResponsiveContainer width="100%" height={320}>
-                <BarChart data={barData} layout="vertical" margin={{ left: 0, right: 16, top: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={gridColor} horizontal={false} />
-                  <XAxis type="number" domain={[0, IDX_100]} tick={{ fill: axisColor, fontSize: 12.5 }} axisLine={false} tickLine={false} />
-                  <YAxis type="category" dataKey="name" tick={{ fill: axisColor, fontSize: 12.5 }} axisLine={false} tickLine={false} width={130} />
-                  <Tooltip content={<ChartTooltip />} cursor={{ fill: isDark ? "rgba(30,41,59,0.5)" : "rgba(241,245,249,0.5)" }} />
-                  <Bar dataKey="valueIdx" name={pvWeighted ? "浏览量指数" : "访客量指数"} radius={[0, 4, 4, 0]}>
-                    {barData.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            ) : <div className="h-[320px] flex items-center justify-center text-xs text-muted-foreground">暂无数据</div>}
-          </div>
-          </DataHint>
         </div>
 
-        {/* 广告渠道专区 */}
-        {adChannelRows.length > 0 && (
-          <div className={`rounded-2xl border p-4 sm:p-5 ${isDark ? "bg-slate-900/60 border-slate-800" : "bg-white border-slate-200"}`}>
-            <h3 className={`text-sm font-semibold mb-3 ${isDark ? "text-white" : "text-slate-900"}`}>广告渠道专区</h3>
-            <p className={`text-xs mb-3 ${isDark ? "text-slate-500" : "text-slate-400"}`}>共 {adChannelRows.length} 条广告相关渠道记录</p>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              {(() => {
-                const adChannels = new Map<string, number>();
-                adChannelRows.forEach(r => {
-                  const ch = r.channelL1 || "未知";
-                  adChannels.set(ch, (adChannels.get(ch) || 0) + metricNum(r, "引入商详访客数"));
-                });
-                const entries = Array.from(adChannels.entries()).sort((a, b) => b[1] - a[1]).slice(0, 4);
-                const sumAd = entries.reduce((s, [, v]) => s + v, 0);
-                return entries.map(([ch, v], i) => (
-                  <div key={i} className={`rounded-xl border p-3 ${isDark ? "bg-slate-800/50 border-slate-700" : "bg-slate-50 border-slate-200"}`}>
-                    <div className="text-xs text-muted-foreground mb-1">{ch}</div>
-                    <div className="text-lg font-bold text-foreground">{sumAd > 0 ? `${Math.round((v / sumAd) * 100)}%` : "—"}</div>
-                    <div className="text-[11.5px] text-muted-foreground">访客占比</div>
-                  </div>
-                ));
-              })()}
-            </div>
-          </div>
-        )}
-
-        {/* AI 渠道分析报告 */}
-        <div className={`rounded-2xl border ${isDark ? "bg-slate-900/60 border-slate-800" : "bg-white border-slate-200"}`}>
-          <div className={`p-4 sm:p-5 border-b flex items-center justify-between ${isDark ? "border-slate-800" : "border-slate-200"}`}>
-            <div className="flex items-center gap-2">
-              <FileText size={15} className="text-indigo-400" />
-              <h3 className={`text-sm font-semibold ${isDark ? "text-white" : "text-slate-900"}`}>渠道分析报告</h3>
-            </div>
-            {reportAt && <span className={`text-[12.5px] ${isDark ? "text-slate-500" : "text-slate-400"}`}>生成于 {formatDateTime(reportAt)}</span>}
-          </div>
-          <div className="p-4 sm:p-6">
-            {analyzeErr && <div className="mb-3 flex items-center gap-2 text-xs text-rose-400"><AlertCircle size={13} />{analyzeErr}</div>}
-            {reportMarkdown ? renderMarkdown(reportMarkdown) : (
-              <div className="text-center py-12">
-                <Sparkles size={20} className="text-muted-foreground mx-auto mb-2" />
-                <p className="text-xs text-muted-foreground">暂无渠道分析报告，请使用顶部「一键生成全部」生成（每日一次）</p>
+        <div className="lg:flex lg:gap-8">
+          {/* 桌面：左侧目录吸顶 */}
+          <aside className="hidden lg:block w-52 flex-shrink-0">
+            <div className="dnx-section-nav pt-4">
+              <div className="mb-3 flex items-center gap-2 px-1.5">
+                <Route size={14} className="text-indigo-400" />
+                <span className="text-xs font-bold text-foreground">渠道分析</span>
               </div>
-            )}
+              <div className="mb-3 px-1.5 text-[10.5px] text-muted-foreground">
+                {dataDate ? `数据日期 ${dataDate}` : "暂无数据"}
+              </div>
+              <nav className="space-y-1">
+                {sections.map((s, i) => (
+                  <button key={s.key} onClick={() => scrollTo(i)} className={`dnx-nav-item ${activeIndex === i ? "is-active" : ""}`}>
+                    <span className="dnx-nav-dot" />
+                    <span className="dnx-nav-index">{String(i + 1).padStart(2, "0")}</span>
+                    <span className="dnx-nav-label">{s.label}</span>
+                  </button>
+                ))}
+              </nav>
+            </div>
+          </aside>
+
+          {/* 章节流：单页连续长滚动 */}
+          <div className="min-w-0 flex-1">
+            {sections.map((s, i) => (
+              <section key={s.key} ref={register(i)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                <div className="mb-3 flex items-center gap-2 text-[10.5px] tracking-wider text-muted-foreground">
+                  <span className="font-mono">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="font-semibold text-foreground/80">{s.label}</span>
+                  <span className="h-px flex-1 bg-border" />
+                  <span className="uppercase">{s.labelEn}</span>
+                </div>
+
+                {s.key === "mix" && (
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    {/* Large Pie */}
+                    <DataHint className="lg:col-span-1">
+                    <div className={`lg:col-span-1 rounded-2xl border p-4 sm:p-5 ${isDark ? "bg-slate-900/60 border-slate-800" : "bg-white border-slate-200"}`}>
+                      <h3 className={`text-sm font-semibold mb-3 ${isDark ? "text-white" : "text-slate-900"}`}>{pvWeighted ? "浏览渠道占比" : "访客渠道占比"}</h3>
+                      {pieItems.length > 0 ? (
+                        <div className="flex flex-col items-center">
+                          <ResponsiveContainer width="100%" height={220}>
+                            <PieChart>
+                              <Pie data={pieData} cx="50%" cy="50%" innerRadius={50} outerRadius={90} paddingAngle={3} dataKey="piePct"
+                                label={({ name, percent }: any) => {
+                                  const pct = percent || 0;
+                                  return pct >= 0.06 ? `${name} ${Math.round(pct * 100)}%` : "";
+                                }} labelLine={false} style={{ fontSize: 11.5 }}>
+                                {pieData.map((d: any, i: number) => <Cell key={i} fill={(d as any).blank ? "#94a3b8" : CHART_COLORS[i % CHART_COLORS.length]} />)}
+                              </Pie>
+                              <Tooltip content={({ active, payload }: any) => {
+                                if (!active || !payload?.length) return null;
+                                const d = payload[0].payload;
+                                return <div className="bg-card border border-border rounded-xl p-3 shadow-card text-xs"><p className="font-semibold">{d.name}</p><p className="text-muted-foreground">{pvWeighted ? "浏览" : "访客"}占比 {fmtPct(d.piePct)}{d.valueIdx > 0 ? ` · ${pvWeighted ? "浏览" : "访客"}指数 ${d.valueIdx}` : ""}</p></div>;
+                              }} />
+                            </PieChart>
+                          </ResponsiveContainer>
+                          <div className="w-full mt-3 space-y-1.5">
+                            {pieItems.map((c, i) => {
+                              const pct = c.pct > 0 ? c.pct : (totalWeight > 0 ? Math.round((c.value / totalWeight) * 100) : 0);
+                              return (
+                                <div key={i} className="flex items-center justify-between text-xs">
+                                  <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{ background: CHART_COLORS[i % CHART_COLORS.length] }} /><span className="text-muted-foreground">{c.name}</span></div>
+                                  <div className="flex items-center gap-2"><span className={`text-[11.5px] px-1.5 py-0.5 rounded ${isDark ? "bg-slate-800 text-slate-400" : "bg-slate-100 text-slate-500"}`} title={pvWeighted ? "渠道浏览量占比（按采集渠道重算）" : "商智官方渠道占比（分母含全部渠道）"}>{fmtPct(pct)}</span>{c.valueIdx > 0 && <span className="text-[11.5px] text-muted-foreground" title={`${pvWeighted ? "引入商详浏览量" : "引入商详访客数"}指数（最高渠道=100）`}>{pvWeighted ? "浏览" : "访客"}指数 {c.valueIdx}</span>}</div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : <div className="h-[220px] flex items-center justify-center text-xs text-muted-foreground">暂无渠道数据</div>}
+                    </div>
+                    </DataHint>
+
+                    {/* Horizontal Bar */}
+                    <DataHint className="lg:col-span-2">
+                    <div className={`lg:col-span-2 rounded-2xl border p-4 sm:p-5 ${isDark ? "bg-slate-900/60 border-slate-800" : "bg-white border-slate-200"}`}>
+                      <h3 className={`text-sm font-semibold mb-4 ${isDark ? "text-white" : "text-slate-900"}`}>{pvWeighted ? "各渠道浏览量指数对比" : "各渠道访客量指数对比"}</h3>
+                      {barData.length > 0 ? (
+                        <ResponsiveContainer width="100%" height={320}>
+                          <BarChart data={barData} layout="vertical" margin={{ left: 0, right: 16, top: 0, bottom: 0 }}>
+                            <CartesianGrid strokeDasharray="3 3" stroke={gridColor} horizontal={false} />
+                            <XAxis type="number" domain={[0, IDX_100]} tick={{ fill: axisColor, fontSize: 12.5 }} axisLine={false} tickLine={false} />
+                            <YAxis type="category" dataKey="name" tick={{ fill: axisColor, fontSize: 12.5 }} axisLine={false} tickLine={false} width={130} />
+                            <Tooltip content={<ChartTooltip />} cursor={{ fill: isDark ? "rgba(30,41,59,0.5)" : "rgba(241,245,249,0.5)" }} />
+                            <Bar dataKey="valueIdx" name={pvWeighted ? "浏览量指数" : "访客量指数"} radius={[0, 4, 4, 0]}>
+                              {barData.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                      ) : <div className="h-[320px] flex items-center justify-center text-xs text-muted-foreground">暂无数据</div>}
+                    </div>
+                    </DataHint>
+                  </div>
+                )}
+
+                {s.key === "ads" && (
+                  <div className={`rounded-2xl border p-4 sm:p-5 ${isDark ? "bg-slate-900/60 border-slate-800" : "bg-white border-slate-200"}`}>
+                    <h3 className={`text-sm font-semibold mb-3 ${isDark ? "text-white" : "text-slate-900"}`}>广告渠道专区</h3>
+                    <p className={`text-xs mb-3 ${isDark ? "text-slate-500" : "text-slate-400"}`}>共 {adChannelRows.length} 条广告相关渠道记录</p>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      {(() => {
+                        const adChannels = new Map<string, number>();
+                        adChannelRows.forEach(r => {
+                          const ch = r.channelL1 || "未知";
+                          adChannels.set(ch, (adChannels.get(ch) || 0) + metricNum(r, "引入商详访客数"));
+                        });
+                        const entries = Array.from(adChannels.entries()).sort((a, b) => b[1] - a[1]).slice(0, 4);
+                        const sumAd = entries.reduce((s, [, v]) => s + v, 0);
+                        return entries.map(([ch, v], i) => (
+                          <div key={i} className={`rounded-xl border p-3 ${isDark ? "bg-slate-800/50 border-slate-700" : "bg-slate-50 border-slate-200"}`}>
+                            <div className="text-xs text-muted-foreground mb-1">{ch}</div>
+                            <div className="text-lg font-bold text-foreground">{sumAd > 0 ? `${Math.round((v / sumAd) * 100)}%` : "—"}</div>
+                            <div className="text-[11.5px] text-muted-foreground">访客占比</div>
+                          </div>
+                        ));
+                      })()}
+                    </div>
+                  </div>
+                )}
+
+                {s.key === "report" && (
+                  <div className={`rounded-2xl border ${isDark ? "bg-slate-900/60 border-slate-800" : "bg-white border-slate-200"}`}>
+                    <div className={`p-4 sm:p-5 border-b flex items-center justify-between ${isDark ? "border-slate-800" : "border-slate-200"}`}>
+                      <div className="flex items-center gap-2">
+                        <FileText size={15} className="text-indigo-400" />
+                        <h3 className={`text-sm font-semibold ${isDark ? "text-white" : "text-slate-900"}`}>渠道分析报告</h3>
+                      </div>
+                      {reportAt && <span className={`text-[12.5px] ${isDark ? "text-slate-500" : "text-slate-400"}`}>生成于 {formatDateTime(reportAt)}</span>}
+                    </div>
+                    <div className="p-4 sm:p-6">
+                      {analyzeErr && <div className="mb-3 flex items-center gap-2 text-xs text-rose-400"><AlertCircle size={13} />{analyzeErr}</div>}
+                      {reportMarkdown ? renderMarkdown(reportMarkdown) : (
+                        <div className="text-center py-12">
+                          <Sparkles size={20} className="text-muted-foreground mx-auto mb-2" />
+                          <p className="text-xs text-muted-foreground">暂无渠道分析报告，请使用顶部「一键生成全部」生成（每日一次）</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </section>
+            ))}
           </div>
         </div>
       </div>

@@ -75,6 +75,7 @@ import {
 import { cn } from "@/lib/utils"
 import { DataHint } from "@/components/DataHint"
 import { formatDateTimeLiteral } from "@/lib/date-format"
+import { useSectionScroll } from "@/hooks/useSectionScroll"
 
 // ── 工具函数 ──
 
@@ -244,6 +245,27 @@ function FunnelChart({
   )
 }
 
+// ── 页面章节（单页长滚动 + 左侧目录）──
+
+const SECTIONS = [
+  { key: "core", label: "实时核心指标", labelEn: "Realtime Core" },
+  { key: "behavior", label: "用户行为指标", labelEn: "User Behavior" },
+  { key: "trend", label: "24 小时流量曲线", labelEn: "24H Traffic" },
+  { key: "detail", label: "近期数据明细", labelEn: "Daily Detail" },
+  { key: "channels", label: "渠道与转化", labelEn: "Channels" },
+  { key: "geo", label: "地域与全量摘要", labelEn: "Geo & Totals" },
+] as const
+
+function SectionHead({ index, labelEn }: { index: number; labelEn: string }) {
+  return (
+    <div className="text-muted-foreground mb-3 flex items-center gap-2 text-[10.5px] tracking-wider uppercase">
+      <span className="font-mono">{String(index).padStart(2, "0")}</span>
+      <span className="bg-border h-px flex-1" />
+      <span>{labelEn}</span>
+    </div>
+  )
+}
+
 // ── 主组件 ──
 
 interface JdTrafficPageProps {
@@ -330,6 +352,15 @@ export default function JdTraffic({}: JdTrafficPageProps) {
   const animConv = useAnimatedNumber(convTarget)
   const animHotness = useAnimatedNumber(hotnessTarget)
 
+  // 单页长滚动：滚动容器 + 章节注册 + 目录高亮
+  const { containerRef, register, activeIndex, scrollTo } = useSectionScroll(
+    SECTIONS.length,
+    {
+      offset: 88,
+      ready: !isLoading && !isError && !isNoBinding && !!data,
+    }
+  )
+
   // 24h 图表数据
   const hoursData = (data?.hours ?? []).map((h) => ({
     ...h,
@@ -358,9 +389,13 @@ export default function JdTraffic({}: JdTrafficPageProps) {
   }
 
   return (
-    <div className="h-full overflow-y-auto scrollbar-thin space-y-6 p-6">
+    <div
+      ref={containerRef}
+      className="dnx-scroll-root h-full overflow-y-auto scrollbar-thin"
+    >
+      <div className="mx-auto w-full max-w-[1440px] px-4 pt-4 pb-24 lg:px-8">
       {/* 顶栏 */}
-      <div className="flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold">单日流量分布（京东）</h2>
           <p className="text-muted-foreground text-xs">
@@ -431,6 +466,54 @@ export default function JdTraffic({}: JdTrafficPageProps) {
         </Card>
       ) : !data ? null : (
         <>
+          {/* 窄屏：吸顶横向章节条 */}
+          <div className="dnx-mobile-nav lg:hidden">
+            <div className="dnx-mobile-nav-track">
+              {SECTIONS.map((s, i) => (
+                <button
+                  key={s.key}
+                  onClick={() => scrollTo(i)}
+                  className={`dnx-mobile-nav-chip ${activeIndex === i ? "is-active" : ""}`}
+                >
+                  <span className="dnx-nav-dot" />
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="lg:flex lg:gap-8">
+            {/* 桌面：左侧目录吸顶 */}
+            <aside className="hidden w-52 flex-shrink-0 lg:block">
+              <div className="dnx-section-nav pt-2">
+                <div className="mb-3 flex items-center gap-2 px-1.5">
+                  <BarChart3 size={14} className="text-primary" />
+                  <span className="text-foreground text-xs font-bold">单日流量分布</span>
+                </div>
+                <div className="text-muted-foreground mb-3 px-1.5 text-[10.5px]">
+                  {data.date}
+                  {data.industryName ? ` · ${data.industryName}` : ""}
+                </div>
+                <nav className="space-y-1">
+                  {SECTIONS.map((s, i) => (
+                    <button
+                      key={s.key}
+                      onClick={() => scrollTo(i)}
+                      className={`dnx-nav-item ${activeIndex === i ? "is-active" : ""}`}
+                    >
+                      <span className="dnx-nav-dot" />
+                      <span className="dnx-nav-index">{String(i + 1).padStart(2, "0")}</span>
+                      <span className="dnx-nav-label">{s.label}</span>
+                    </button>
+                  ))}
+                </nav>
+              </div>
+            </aside>
+
+            {/* 章节流 */}
+            <div className="min-w-0 flex-1">
+              <section ref={register(0)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                <SectionHead index={1} labelEn={SECTIONS[0].labelEn} />
           {/* 实时核心指标卡片 */}
           <div>
             <div className="mb-3 flex items-center gap-2">
@@ -606,7 +689,10 @@ export default function JdTraffic({}: JdTrafficPageProps) {
               </Card>
             </DataHint>
           </div>
+              </section>
 
+              <section ref={register(1)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                <SectionHead index={2} labelEn={SECTIONS[1].labelEn} />
           {/* 瞬时型辅助指标 */}
           <div>
             <div className="mb-3 flex items-center gap-2">
@@ -668,7 +754,10 @@ export default function JdTraffic({}: JdTrafficPageProps) {
               </Card>
             )}
           </div>
+              </section>
 
+              <section ref={register(2)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                <SectionHead index={3} labelEn={SECTIONS[2].labelEn} />
           {/* 24 小时流量分布曲线 */}
           <DataHint>
           <Card>
@@ -756,7 +845,10 @@ export default function JdTraffic({}: JdTrafficPageProps) {
             </CardContent>
           </Card>
           </DataHint>
+              </section>
 
+              <section ref={register(3)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                <SectionHead index={4} labelEn={SECTIONS[3].labelEn} />
           {/* 近期数据明细（过去 7 天，不含今日） */}
           <Card>
             <CardHeader>
@@ -818,7 +910,10 @@ export default function JdTraffic({}: JdTrafficPageProps) {
               </Table>
             </CardContent>
           </Card>
+              </section>
 
+              <section ref={register(4)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                <SectionHead index={5} labelEn={SECTIONS[4].labelEn} />
           {/* 流量来源 + 设备分布 */}
           <div className="grid gap-6 lg:grid-cols-2">
             <DataHint>
@@ -1028,9 +1123,12 @@ export default function JdTraffic({}: JdTrafficPageProps) {
             </CardContent>
           </Card>
           </DataHint>
+              </section>
 
-          {/* 热搜关键词模块已独立为「关键词分析」页（行业数据分组，?page=industry-keyword-analysis），此处不再展示 */}
+              {/* 热搜关键词模块已独立为「关键词分析」页（行业数据分组，?page=industry-keyword-analysis），此处不再展示 */}
 
+              <section ref={register(5)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                <SectionHead index={6} labelEn={SECTIONS[5].labelEn} />
           {/* 地域分布 TOP 10 */}
           <Card>
             <CardHeader>
@@ -1155,8 +1253,12 @@ export default function JdTraffic({}: JdTrafficPageProps) {
               </DataHint>
             </CardContent>
           </Card>
+              </section>
+            </div>
+          </div>
         </>
       )}
+      </div>
     </div>
   )
 }

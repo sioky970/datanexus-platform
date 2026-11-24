@@ -179,7 +179,10 @@ const DEFAULT_PAGE = "channel-analysis";
  * 而内联样式能重新开启祖先的 visibility:hidden（如 Recharts 提示浮层），导致浮层泄漏到
  * 其他页面；由全局 CSS 对隐藏槽位内的浮层强制收口。
  */
-function PageSlot({ active, children }: { active: boolean; children: ReactNode }) {
+function PageSlot({ active, mounted = true, children }: { active: boolean; mounted?: boolean; children: ReactNode }) {
+  // 首次访问才挂载：/app 下 20+ 页面若全部挂载，各自的数据 hook 会在同一时刻
+  // 发起 50+ 请求（含重复 facts/daily-raw 与后台轮询），显著拖慢首屏。
+  if (!mounted) return null;
   return (
     <div
       className={active ? "absolute inset-0" : "absolute inset-0 dnx-page-hidden"}
@@ -214,6 +217,13 @@ const Index = () => {
     setActivePageState(target);
     setSearchParams({ page: target }, { replace: !push });
   }, [setSearchParams]);
+
+  // 已挂载过的页面：首次访问才挂载，之后保留组件状态（等同原来的「全量挂载 + 隐藏」，
+  // 但不再让未访问页面在后台拉数据/轮询）。当前页在渲染期即视为已挂载，避免切页空白一帧。
+  const [mountedPages, setMountedPages] = useState<Set<string>>(() => new Set([activePage]));
+  useEffect(() => {
+    setMountedPages((prev) => (prev.has(activePage) ? prev : new Set(prev).add(activePage)));
+  }, [activePage]);
 
   // 仅响应浏览器前进/后退（popstate）导致的外部 URL 变化
   // 内部 setActivePage 引起的 searchParams 变化通过 skipUrlSyncRef 跳过
@@ -584,34 +594,37 @@ const Index = () => {
 
   // 页面槽位：星图外壳与侧边栏外壳共用同一份内容，避免两套渲染逻辑漂移。
   // key=dataEpoch：AI 数据准备完成后整体重挂载业务页面，确保各页拉取到生成后的最新数据。
+  // 未访问过的页面不挂载；当前页在渲染期即视为已挂载（切页瞬间可见）
+  const pageMounted = (id: string) => mountedPages.has(id) || activePage === id;
+
   const pageSlots = (
     <>
       {/* visibility 代替 display:none：避免浏览器对隐藏页面做 layout→paint 往返，消除闪烁 */}
-      <PageSlot active={pageVisible("transaction-trends")}>{pages["transaction-trends"]}</PageSlot>
-      <PageSlot active={pageVisible("channel-analysis")}>{pages["channel-analysis"]}</PageSlot>
-      <PageSlot active={pageVisible("search-traffic-analysis")}>{pages["search-traffic-analysis"]}</PageSlot>
-      <PageSlot active={pageVisible("search-quality-analysis")}>{pages["search-quality-analysis"]}</PageSlot>
-      <PageSlot active={pageVisible("keyword-value-analysis")}>{pages["keyword-value-analysis"]}</PageSlot>
-      <PageSlot active={pageVisible("keyword-strategy-analysis")}>{pages["keyword-strategy-analysis"]}</PageSlot>
-      <PageSlot active={pageVisible("reports")}>{pages.reports}</PageSlot>
-      <PageSlot active={pageVisible("industry-data")}>{pages["industry-data"]}</PageSlot>
-      <PageSlot active={pageVisible("client-download")}>{pages["client-download"]}</PageSlot>
-      <PageSlot active={pageVisible("product-copy")}>{pages["product-copy"]}</PageSlot>
-      <PageSlot active={pageVisible("market-index")}>{pages["market-index"]}</PageSlot>
-      <PageSlot active={pageVisible("jd-traffic")}>{pages["jd-traffic"]}</PageSlot>
-      <PageSlot active={pageVisible("industry-keyword-analysis")}>{pages["industry-keyword-analysis"]}</PageSlot>
-      <PageSlot active={pageVisible("help-guide")}>{pages["help-guide"]}</PageSlot>
+      <PageSlot active={pageVisible("transaction-trends")} mounted={pageMounted("transaction-trends")}>{pages["transaction-trends"]}</PageSlot>
+      <PageSlot active={pageVisible("channel-analysis")} mounted={pageMounted("channel-analysis")}>{pages["channel-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("search-traffic-analysis")} mounted={pageMounted("search-traffic-analysis")}>{pages["search-traffic-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("search-quality-analysis")} mounted={pageMounted("search-quality-analysis")}>{pages["search-quality-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("keyword-value-analysis")} mounted={pageMounted("keyword-value-analysis")}>{pages["keyword-value-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("keyword-strategy-analysis")} mounted={pageMounted("keyword-strategy-analysis")}>{pages["keyword-strategy-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("reports")} mounted={pageMounted("reports")}>{pages.reports}</PageSlot>
+      <PageSlot active={pageVisible("industry-data")} mounted={pageMounted("industry-data")}>{pages["industry-data"]}</PageSlot>
+      <PageSlot active={pageVisible("client-download")} mounted={pageMounted("client-download")}>{pages["client-download"]}</PageSlot>
+      <PageSlot active={pageVisible("product-copy")} mounted={pageMounted("product-copy")}>{pages["product-copy"]}</PageSlot>
+      <PageSlot active={pageVisible("market-index")} mounted={pageMounted("market-index")}>{pages["market-index"]}</PageSlot>
+      <PageSlot active={pageVisible("jd-traffic")} mounted={pageMounted("jd-traffic")}>{pages["jd-traffic"]}</PageSlot>
+      <PageSlot active={pageVisible("industry-keyword-analysis")} mounted={pageMounted("industry-keyword-analysis")}>{pages["industry-keyword-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("help-guide")} mounted={pageMounted("help-guide")}>{pages["help-guide"]}</PageSlot>
       {/* 页面已隐藏（HIDDEN_PAGES），代码保留备用，恢复时取消注释即可 */}
       {/* <PageSlot active={pageVisible("upload-log")}>{pages["upload-log"]}</PageSlot> */}
-      <PageSlot active={pageVisible("drawing-test")}>{pages["drawing-test"]}</PageSlot>
-      <PageSlot active={pageVisible("report-history")}>{pages["report-history"]}</PageSlot>
-      <PageSlot active={pageVisible("sales-analysis")}>{pages["sales-analysis"]}</PageSlot>
-      <PageSlot active={pageVisible("order-analysis")}>{pages["order-analysis"]}</PageSlot>
-      <PageSlot active={pageVisible("traffic-quality")}>{pages["traffic-quality"]}</PageSlot>
-      <PageSlot active={pageVisible("channel-comparison")}>{pages["channel-comparison"]}</PageSlot>
-      <PageSlot active={pageVisible("conversion-analysis")}>{pages["conversion-analysis"]}</PageSlot>
-      <PageSlot active={pageVisible("user-behavior")}>{pages["user-behavior"]}</PageSlot>
-      <PageSlot active={pageVisible("settings")}>{pages.settings}</PageSlot>
+      <PageSlot active={pageVisible("drawing-test")} mounted={pageMounted("drawing-test")}>{pages["drawing-test"]}</PageSlot>
+      <PageSlot active={pageVisible("report-history")} mounted={pageMounted("report-history")}>{pages["report-history"]}</PageSlot>
+      <PageSlot active={pageVisible("sales-analysis")} mounted={pageMounted("sales-analysis")}>{pages["sales-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("order-analysis")} mounted={pageMounted("order-analysis")}>{pages["order-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("traffic-quality")} mounted={pageMounted("traffic-quality")}>{pages["traffic-quality"]}</PageSlot>
+      <PageSlot active={pageVisible("channel-comparison")} mounted={pageMounted("channel-comparison")}>{pages["channel-comparison"]}</PageSlot>
+      <PageSlot active={pageVisible("conversion-analysis")} mounted={pageMounted("conversion-analysis")}>{pages["conversion-analysis"]}</PageSlot>
+      <PageSlot active={pageVisible("user-behavior")} mounted={pageMounted("user-behavior")}>{pages["user-behavior"]}</PageSlot>
+      <PageSlot active={pageVisible("settings")} mounted={pageMounted("settings")}>{pages.settings}</PageSlot>
       {/* 新用户欢迎页：确认「无店铺数据」时接管内容区（含行业数据等分析页，完成首次采集后才开放浏览）；
           判定为「未知」（接口失败/未授权）时不覆盖，避免把真实故障伪装成引导页 */}
       <PageSlot active={showWelcome}>

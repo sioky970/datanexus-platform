@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { apiJSON } from "@/lib/api-fetch";
 import { ANALYSIS_DATA_CHANGED_EVENT, ANALYSIS_REANALYZE_DONE_EVENT } from "@/hooks/useOperationData";
+import { useSectionScroll } from "@/hooks/useSectionScroll";
 import PageLoading from "@/components/PageLoading";
 import { ChartCard, isPlaceholderValue, sanitizeReportMarkdown } from "@/components/AnalysisPanel";
 import { ReportTableBlock } from "@/components/ReportTableBlock";
@@ -1006,10 +1007,13 @@ interface ShopItem {
 }
 
 const Reports = ({ isDark = false }: ReportsProps) => {
-  const [activeDimension, setActiveDimension] = useState(0);
   const [shops, setShops] = useState<ShopItem[]>([]);
   const [selectedShopId, setSelectedShopId] = useState(() => localStorage.getItem("datanexus-report-shopId") || "");
   const [loading, setLoading] = useState(!localStorage.getItem("datanexus-report-shopId"));
+  const { containerRef, register, activeIndex, scrollTo } = useSectionScroll(DIMENSIONS.length, {
+    offset: 88,
+    ready: !loading,
+  });
   // 预取缓存：undefined=请求中, null=无缓存, LatestReport=有缓存
   const [reportCache, setReportCache] = useState<Record<string, LatestReport | null | undefined>>({});
 
@@ -1025,6 +1029,9 @@ const Reports = ({ isDark = false }: ReportsProps) => {
       window.removeEventListener(ANALYSIS_REANALYZE_DONE_EVENT, onReanalyzeDone);
     };
   }, []);
+
+  // 已拉取过报告缓存的 shopId（避免重复请求，也避免首次漏拉）
+  const fetchedShopRef = useRef("");
 
   // 并行加载：shopId 已知时，同时请求 shop 列表 + 批量报告缓存
   useEffect(() => {
@@ -1047,6 +1054,7 @@ const Reports = ({ isDark = false }: ReportsProps) => {
 
     // 2. 如果已有缓存 shopId，立即并行请求批量报告（不等 shop 列表返回）
     if (cachedShopId) {
+      fetchedShopRef.current = cachedShopId;
       const initial: Record<string, LatestReport | null | undefined> = {};
       for (const d of DIMENSIONS) initial[d.code] = undefined;
       setReportCache(initial);
@@ -1063,15 +1071,13 @@ const Reports = ({ isDark = false }: ReportsProps) => {
     return () => { cancelled = true; };
   }, []);
 
-  // 当 shopId 变化（且不是初始缓存值）时，重新批量请求报告缓存
-  const shopIdFromApiRef = useRef(false);
+  // 当 shopId 变化时批量请求报告缓存。
+  // 用「已拉取过的 shopId」判重：首次进入且 localStorage 无 shopId 时，
+  // 必须等 /api/shops 返回后真正拉一次，否则 9 个章节会一直停在「加载中...」。
   useEffect(() => {
     if (!selectedShopId) return;
-    // 跳过首次（已在上面的 useEffect 中处理）
-    if (!shopIdFromApiRef.current) {
-      shopIdFromApiRef.current = true;
-      return;
-    }
+    if (fetchedShopRef.current === selectedShopId) return;
+    fetchedShopRef.current = selectedShopId;
     const initial: Record<string, LatestReport | null | undefined> = {};
     for (const d of DIMENSIONS) initial[d.code] = undefined;
     setReportCache(initial);
@@ -1122,6 +1128,8 @@ const Reports = ({ isDark = false }: ReportsProps) => {
     if (!selectedShopId) return;
     let cancelled = false;
     const tick = () => {
+      // 后台标签页不轮询；间隔从 6s 放宽到 15s，降低与报告同步请求的叠加压力
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       fetchRunningEntries(selectedShopId).then((rows) => {
         if (cancelled) return;
         const next: Record<string, number> = {};
@@ -1143,7 +1151,7 @@ const Reports = ({ isDark = false }: ReportsProps) => {
       });
     };
     tick();
-    const timer = setInterval(tick, 6000);
+    const timer = setInterval(tick, 15000);
     return () => { cancelled = true; clearInterval(timer); };
   }, [selectedShopId]);
 
@@ -1201,7 +1209,7 @@ const Reports = ({ isDark = false }: ReportsProps) => {
     })();
   }, [loading, selectedShopId, reportCache, handleAnalysisStart, handleAnalysisEnd]);
 
-  const dim = DIMENSIONS[activeDimension];
+  const generatedCount = DIMENSIONS.filter((d) => reportCache[d.code]?.found).length;
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -1212,61 +1220,90 @@ const Reports = ({ isDark = false }: ReportsProps) => {
           <span className="leading-relaxed">检测到新数据上传，已有报告可能基于旧数据。请在各维度点击「重新分析」，或使用顶部「重新分析」按钮基于最新数据更新报告。</span>
         </div>
       )}
-      <div className="flex flex-1 min-h-0 overflow-hidden">
-      {/* 左侧维度栏 */}
-      <div className="w-44 flex-shrink-0 border-r border-border bg-card/50 overflow-y-auto scrollbar-thin">
-        <div className="p-3">
-          <div className="flex items-center gap-2 mb-3 px-1">
-            <BarChart3 size={14} className="text-primary" />
-            <span className="text-xs font-bold text-foreground">分析报告</span>
-          </div>
-          <div className="space-y-1">
-            {DIMENSIONS.map((d, i) => {
-              const Icon = d.icon;
-              const active = i === activeDimension;
-              return (
-                <button
-                  key={d.code}
-                  onClick={() => setActiveDimension(i)}
-                  title={isDimRunning(d.code) ? `${d.label} · 正在生成中` : d.label}
-                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[12.5px] font-medium transition-all ${
-                    active
-                      ? `${d.bgClass} ${d.colorClass} border ${d.borderClass}`
-                      : "text-muted-foreground hover:bg-muted/50 hover:text-foreground border border-transparent"
-                  }`}
-                >
-                  <Icon size={13} className={active ? d.colorClass : ""} />
-                  <span className="flex-1 text-left truncate">{d.label}</span>
-                  {isDimRunning(d.code) && (
-                    <span className="flex items-center gap-0.5 flex-shrink-0 text-[10.5px] text-primary">
-                      <Loader2 size={10} className="animate-spin" />
-                      生成中
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
 
-      {/* 右侧内容区 */}
-      <div className="flex-1 overflow-y-auto scrollbar-thin p-5">
+      {/* 单页连续长滚动：所有章节纵向排布，左侧目录吸顶跟随；窄屏退化为顶部横向章节条 */}
+      <div ref={containerRef} className="dnx-scroll-root flex-1 min-h-0 overflow-y-auto scrollbar-thin">
         {loading ? (
           <PageLoading text="正在加载分析报告..." iconColorClass="text-primary" iconBgClass="bg-primary/10" progressWidth={40} />
         ) : (
-          <DimensionPanel
-            key={dim.code}
-            dimension={dim}
-            shopId={selectedShopId}
-            cachedReport={reportCache[dim.code]}
-            isRunning={isDimRunning(dim.code)}
-            onReportGenerated={handleReportGenerated}
-            onAnalysisStart={handleAnalysisStart}
-            onAnalysisEnd={handleAnalysisEnd}
-          />
+          <div className="mx-auto w-full max-w-[1440px] px-4 pb-24 pt-4 lg:px-8">
+            {/* 窄屏：吸顶横向章节条 */}
+            <div className="dnx-mobile-nav lg:hidden">
+              <div className="dnx-mobile-nav-track">
+                {DIMENSIONS.map((d, i) => (
+                  <button
+                    key={d.code}
+                    onClick={() => scrollTo(i)}
+                    className={`dnx-mobile-nav-chip ${activeIndex === i ? "is-active" : ""}`}
+                  >
+                    {isDimRunning(d.code) ? (
+                      <Loader2 size={11} className="animate-spin" />
+                    ) : (
+                      <span className="dnx-nav-dot" />
+                    )}
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:flex lg:gap-8">
+              {/* 桌面：左侧目录吸顶 */}
+              <aside className="hidden lg:block w-52 flex-shrink-0">
+                <div className="dnx-section-nav pt-4">
+                  <div className="mb-3 flex items-center gap-2 px-1.5">
+                    <BarChart3 size={14} className="text-primary" />
+                    <span className="text-xs font-bold text-foreground">分析报告</span>
+                  </div>
+                  <div className="mb-3 px-1.5 text-[10.5px] text-muted-foreground">
+                    {generatedCount}/{DIMENSIONS.length} 已生成
+                  </div>
+                  <nav className="space-y-1">
+                    {DIMENSIONS.map((d, i) => (
+                      <button
+                        key={d.code}
+                        onClick={() => scrollTo(i)}
+                        title={isDimRunning(d.code) ? `${d.label} · 正在生成中` : d.label}
+                        className={`dnx-nav-item ${activeIndex === i ? "is-active" : ""}`}
+                      >
+                        <span className="dnx-nav-dot" />
+                        <span className="dnx-nav-index">{String(i + 1).padStart(2, "0")}</span>
+                        <span className="dnx-nav-label">{d.label}</span>
+                        {isDimRunning(d.code) ? (
+                          <Loader2 size={10} className="animate-spin text-primary" />
+                        ) : reportCache[d.code]?.found ? (
+                          <span className="dnx-nav-state bg-emerald-400" />
+                        ) : null}
+                      </button>
+                    ))}
+                  </nav>
+                </div>
+              </aside>
+
+              {/* 章节流：每维一个完整分析面板 */}
+              <div className="min-w-0 flex-1">
+                {DIMENSIONS.map((d, i) => (
+                  <section key={d.code} ref={register(i)} className="dnx-reveal scroll-mt-24 pb-12 lg:pb-16">
+                    <div className="mb-3 flex items-center gap-2 text-[10.5px] uppercase tracking-wider text-muted-foreground">
+                      <span className="font-mono">{String(i + 1).padStart(2, "0")}</span>
+                      <span className="h-px flex-1 bg-border" />
+                      <span>{d.labelEn}</span>
+                    </div>
+                    <DimensionPanel
+                      dimension={d}
+                      shopId={selectedShopId}
+                      cachedReport={reportCache[d.code]}
+                      isRunning={isDimRunning(d.code)}
+                      onReportGenerated={handleReportGenerated}
+                      onAnalysisStart={handleAnalysisStart}
+                      onAnalysisEnd={handleAnalysisEnd}
+                    />
+                  </section>
+                ))}
+              </div>
+            </div>
+          </div>
         )}
-      </div>
       </div>
     </div>
   );
