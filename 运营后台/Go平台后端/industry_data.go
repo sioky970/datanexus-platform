@@ -1983,13 +1983,24 @@ func (a *app) generateIndustryDataAsync(dataID string, binding *userIndustryBind
 	var totalCost float64
 	firstModel := ""
 
-	// ② 并发执行各批次：7 批并行调用 DeepSeek，受限并发（cap=4）避免瞬时过载。
+	// ② 并发执行各批次：全部批次一波打出去，减少分波叠加的等待。
+	// 2026-12-01：并发上限原写死 4，7 批只能跑两波（4+3），单轮 119s 里约一半时间
+	// 在等第二波。改为默认放满全部批次（一波跑完），可用 INDUSTRY_BATCH_CONCURRENCY
+	// 降档回退（DeepSeek 侧限流或配额竞争加剧时设 4）。
 	// hub.emit / industryGenMarkers 均为线程安全；各批结果暂存 results（按下标索引），
 	// 全部结束后由主协程按批次顺序串行合并 merged / charts / data_lists 与 token 累计，
 	// 从而无需对共享累计容器加锁，且保持 charts/data_lists 的顺序稳定。
 	results := make([]*industryBatchRunResult, len(industryBatches))
 	var batchWg sync.WaitGroup
-	batchSem := make(chan struct{}, 4) // 受限并发：最多同时 4 批在途
+	batchLimit := envIntOr("INDUSTRY_BATCH_CONCURRENCY", len(industryBatches))
+	if batchLimit < 1 {
+		batchLimit = 1
+	}
+	if batchLimit > len(industryBatches) {
+		batchLimit = len(industryBatches)
+	}
+	log.Printf("[industry_async] 批次并发上限=%d，共 %d 批", batchLimit, len(industryBatches))
+	batchSem := make(chan struct{}, batchLimit)
 	for _, batch := range industryBatches {
 		batchWg.Add(1)
 		go func(b industryBatch) {
