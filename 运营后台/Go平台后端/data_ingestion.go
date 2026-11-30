@@ -427,9 +427,9 @@ func (a *app) handleAdminDataFieldMappingRoutes(w http.ResponseWriter, r *http.R
 // ===== Full Operational Data Storage (全量运营数据入库) =====
 
 type operationalDataItem struct {
-	DataType string                 `json:"dataType"`
-	FileName string                 `json:"fileName"`
-	Headers  []string               `json:"headers"`
+	DataType string                   `json:"dataType"`
+	FileName string                   `json:"fileName"`
+	Headers  []string                 `json:"headers"`
 	Rows     []map[string]interface{} `json:"rows"`
 }
 
@@ -1162,6 +1162,9 @@ func (a *app) handleOperationDataFactsStore(w http.ResponseWriter, r *http.Reque
 		}
 	}
 
+	// 采集入库成功 → 触发全量内容生成（2026-12-01 内容流水线唯一触发源，异步、失败不影响入库）
+	a.maybeTriggerContentPipeline(user, payload.ShopID)
+
 	writeSuccess(w, map[string]interface{}{"totalStored": totalStored, "items": results})
 }
 
@@ -1271,6 +1274,9 @@ func (a *app) handleOperationDataDailyRaw(w http.ResponseWriter, r *http.Request
 		return
 	}
 	log.Printf("[daily-raw] store success: merchant=%s shop=%s date=%s sourceType=%s bytes=%d", user.MerchantID, shopID, factDate, sourceType, len(rawJSON))
+
+	// 采集整包入库成功 → 触发全量内容生成（异步；同一店铺有冷却窗口，多文件上传只会触发一次）
+	a.maybeTriggerContentPipeline(user, shopID)
 
 	writeSuccess(w, map[string]interface{}{
 		"date":       factDate,
@@ -1500,8 +1506,8 @@ const excelSummaryMaxRows = 200
 
 // excelSummaryStoreRequest Excel 解析上传→AI 汇总请求。
 type excelSummaryStoreRequest struct {
-	Date          string                   `json:"date"`          // 数据日期 YYYY-MM-DD，缺省=本日
-	SourceType    string                   `json:"sourceType"`    // 数据来源类型，缺省 excel_analysis
+	Date          string                   `json:"date"`       // 数据日期 YYYY-MM-DD，缺省=本日
+	SourceType    string                   `json:"sourceType"` // 数据来源类型，缺省 excel_analysis
 	ShopID        string                   `json:"shopId"`
 	FileName      string                   `json:"fileName"`
 	Headers       []string                 `json:"headers"`
@@ -2146,6 +2152,9 @@ func (a *app) runFlexibleFactsTask(task *flexibleFactsTask, payload flexibleFact
 		"summary":         aiResp.Summary,
 	}
 	a.flexTasks.set(task)
+
+	// 灵活数据入库成功 → 触发全量内容生成（异步；有冷却窗口去重）
+	a.maybeTriggerContentPipeline(user, payload.ShopID)
 }
 
 // handleOperationDataFlexibleFactsStatus 查询灵活入库任务状态（前端轮询）。
@@ -3166,14 +3175,20 @@ func (a *app) queryShopOperationalCalendar(merchantID, shopID, startDate, endDat
 	}
 	addCategory := func(info *calendarDayInfo, cat string) {
 		for _, c := range info.Categories {
-			if c == cat { return }
+			if c == cat {
+				return
+			}
 		}
 		info.Categories = append(info.Categories, cat)
 	}
 	addSourceFile := func(info *calendarDayInfo, file string) {
-		if file == "" { return }
+		if file == "" {
+			return
+		}
 		for _, f := range info.SourceFileNames {
-			if f == file { return }
+			if f == file {
+				return
+			}
 		}
 		info.SourceFileNames = append(info.SourceFileNames, file)
 	}
@@ -3201,7 +3216,9 @@ func (a *app) queryShopOperationalCalendar(merchantID, shopID, startDate, endDat
 					return err
 				}
 				cat := dataCat
-				if cat == "" { cat = fixedCat }
+				if cat == "" {
+					cat = fixedCat
+				}
 				dateStr := factDate.Format("2006-01-02")
 				info := ensureInfo(dateStr)
 				addCategory(info, cat)
@@ -3228,42 +3245,54 @@ func (a *app) queryShopOperationalCalendar(merchantID, shopID, startDate, endDat
 		`SELECT fact_date, data_category, source_file_name, created_at FROM shop_operational_daily
 		 WHERE merchant_id = ? AND shop_id = ? AND fact_date >= ? AND fact_date <= ?`,
 		[]interface{}{merchantID, shopID, startDate, endDate}, "", true,
-	); err != nil { return nil, err }
+	); err != nil {
+		return nil, err
+	}
 
 	// ── 2. channel_operational_daily：traffic_channel ──
 	if err := scanTable(
 		`SELECT fact_date, source_file_name, created_at FROM channel_operational_daily
 		 WHERE merchant_id = ? AND shop_id = ? AND fact_date >= ? AND fact_date <= ?`,
 		[]interface{}{merchantID, shopID, startDate, endDate}, "traffic_channel", false,
-	); err != nil { return nil, err }
+	); err != nil {
+		return nil, err
+	}
 
 	// ── 3. merchant_flexible_facts：flexible ──
 	if err := scanTable(
 		`SELECT fact_date, source_file_name, created_at FROM merchant_flexible_facts
 		 WHERE merchant_id = ? AND shop_id = ? AND fact_date >= ? AND fact_date <= ?`,
 		[]interface{}{merchantID, shopID, startDate, endDate}, "flexible", false,
-	); err != nil { return nil, err }
+	); err != nil {
+		return nil, err
+	}
 
 	// ── 4. product_spu_snapshot：product_spu ──
 	if err := scanTable(
 		`SELECT snapshot_date, source_file_name, created_at FROM product_spu_snapshot
 		 WHERE merchant_id = ? AND shop_id = ? AND snapshot_date >= ? AND snapshot_date <= ?`,
 		[]interface{}{merchantID, shopID, startDate, endDate}, "product_spu", false,
-	); err != nil { return nil, err }
+	); err != nil {
+		return nil, err
+	}
 
 	// ── 5. product_sku_snapshot：product_sku ──
 	if err := scanTable(
 		`SELECT snapshot_date, source_file_name, created_at FROM product_sku_snapshot
 		 WHERE merchant_id = ? AND shop_id = ? AND snapshot_date >= ? AND snapshot_date <= ?`,
 		[]interface{}{merchantID, shopID, startDate, endDate}, "product_sku", false,
-	); err != nil { return nil, err }
+	); err != nil {
+		return nil, err
+	}
 
 	// ── 6. search_keyword_ranking：search_keyword ──
 	if err := scanTable(
 		`SELECT fact_date, source_file_name, created_at FROM search_keyword_ranking
 		 WHERE merchant_id = ? AND shop_id = ? AND fact_date >= ? AND fact_date <= ?`,
 		[]interface{}{merchantID, shopID, startDate, endDate}, "search_keyword", false,
-	); err != nil { return nil, err }
+	); err != nil {
+		return nil, err
+	}
 
 	// 按固定顺序排序类别
 	for _, info := range result {
@@ -3346,9 +3375,9 @@ func (a *app) handleOperationDataUploadCalendar(w http.ResponseWriter, r *http.R
 
 // uploadCalendarMonthInfo 月份覆盖概况
 type uploadCalendarMonthInfo struct {
-	Year           int `json:"year"`
-	Month          int `json:"month"`
-	DaysWithData   int `json:"daysWithData"`
+	Year           int  `json:"year"`
+	Month          int  `json:"month"`
+	DaysWithData   int  `json:"daysWithData"`
 	HasTransaction bool `json:"hasTransaction"`
 	HasProduct     bool `json:"hasProduct"`
 	HasTrafficCore bool `json:"hasTrafficCore"`
@@ -3415,37 +3444,49 @@ func (a *app) queryShopOperationalCalendarOverview(merchantID, shopID string) (*
 	if err := scanDistinct(
 		`SELECT DISTINCT fact_date, data_category FROM shop_operational_daily WHERE merchant_id = ? AND shop_id = ?`,
 		[]interface{}{merchantID, shopID}, "", true,
-	); err != nil { return nil, err }
+	); err != nil {
+		return nil, err
+	}
 
 	// 2. channel_operational_daily
 	if err := scanDistinct(
 		`SELECT DISTINCT fact_date FROM channel_operational_daily WHERE merchant_id = ? AND shop_id = ?`,
 		[]interface{}{merchantID, shopID}, "traffic_channel", false,
-	); err != nil { return nil, err }
+	); err != nil {
+		return nil, err
+	}
 
 	// 3. merchant_flexible_facts
 	if err := scanDistinct(
 		`SELECT DISTINCT fact_date FROM merchant_flexible_facts WHERE merchant_id = ? AND shop_id = ?`,
 		[]interface{}{merchantID, shopID}, "flexible", false,
-	); err != nil { return nil, err }
+	); err != nil {
+		return nil, err
+	}
 
 	// 4. product_spu_snapshot
 	if err := scanDistinct(
 		`SELECT DISTINCT snapshot_date FROM product_spu_snapshot WHERE merchant_id = ? AND shop_id = ?`,
 		[]interface{}{merchantID, shopID}, "product_spu", false,
-	); err != nil { return nil, err }
+	); err != nil {
+		return nil, err
+	}
 
 	// 5. product_sku_snapshot
 	if err := scanDistinct(
 		`SELECT DISTINCT snapshot_date FROM product_sku_snapshot WHERE merchant_id = ? AND shop_id = ?`,
 		[]interface{}{merchantID, shopID}, "product_sku", false,
-	); err != nil { return nil, err }
+	); err != nil {
+		return nil, err
+	}
 
 	// 6. search_keyword_ranking
 	if err := scanDistinct(
 		`SELECT DISTINCT fact_date FROM search_keyword_ranking WHERE merchant_id = ? AND shop_id = ?`,
 		[]interface{}{merchantID, shopID}, "search_keyword", false,
-	); err != nil { return nil, err }
+	); err != nil {
+		return nil, err
+	}
 
 	if len(allDays) == 0 {
 		return &uploadCalendarOverview{

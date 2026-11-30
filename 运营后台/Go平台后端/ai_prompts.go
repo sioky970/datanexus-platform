@@ -39,6 +39,8 @@ const (
 	promptCategoryAiProcess   = "ai_processing" // AI 加工流水线
 	promptCategoryWorkflow    = "workflow"      // 工作流默认节点提示词
 	promptCategoryAssistant   = "assistant"     // 小程序 AI 经营助手
+	// 内容生成流水线（2026-12-01）：按星图页面分组、一次产出该页全部章节
+	promptCategoryContentPipeline = "content_pipeline"
 )
 
 // promptDefault 单个提示词种子条目。
@@ -242,6 +244,11 @@ var promptDefaults = []promptDefault{
 
 	// ── assistant：小程序 AI 经营助手（2026-11-20）────────────────────────
 	{Key: "assistant.system", Category: promptCategoryAssistant, Description: "小程序AI经营助手-系统提示词（身份/数据/风格约束）", Content: wxAssistantDefaultSystemPrompt},
+
+	// ── content_pipeline：星图页面内容生成（2026-12-01）──────────────────
+	// 改提示词无需重新编译：直接 UPDATE ai_prompts.content 即生效（getPrompt 每次直查 DB）。
+	{Key: "content_pipeline.system", Category: promptCategoryContentPipeline, Description: "内容生成-系统提示词（写作规范 + 精简30% + JSON 输出协议）", Content: contentPipelineSystemPrompt},
+	{Key: "content_pipeline.page", Category: promptCategoryContentPipeline, Description: "内容生成-页面任务提示词模板（占位符：星域序号/星域名/页面名/章节数/章节清单/章节数）", Content: contentPipelinePageUserPromptTemplate},
 }
 
 // initPromptStore 初始化提示词存储：注入 DB 句柄并幂等写入种子数据。

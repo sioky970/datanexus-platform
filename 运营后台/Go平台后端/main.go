@@ -639,6 +639,10 @@ func main() {
 	if err := ensureReportGenerationSchema(db); err != nil {
 		log.Fatal(err)
 	}
+	// 内容生成流水线（2026-12-01）：按星图页面分组的一次性全量生成
+	if err := ensureContentPipelineSchema(db); err != nil {
+		log.Fatal(err)
+	}
 	if err := ensureCollectFailures(db); err != nil {
 		log.Fatal(err)
 	}
@@ -666,6 +670,8 @@ func main() {
 	}
 	// 报告生成队列：恢复上次运行遗留的排队任务（running 置失败可重试）
 	server.recoverReportGeneration()
+	// 内容流水线：重启中断的作业统一置失败，由下一次采集入库重新触发
+	server.recoverContentPipeline()
 	addr := envOr("PORT", ":8080")
 	if !strings.HasPrefix(addr, ":") {
 		addr = ":" + addr
@@ -910,6 +916,10 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("/api/report-generation/catalog", a.withMerchantAuth(a.handleReportGenerationCatalog))
 	mux.HandleFunc("/api/report-generation/jobs", a.withMerchantAuth(a.handleReportGenerationJobs))
 	mux.HandleFunc("/api/report-generation/jobs/", a.withMerchantAuth(a.handleReportGenerationJobRoutes))
+	// 内容生成流水线（2026-12-01）：采集入库自动触发一次全量生成，前端只读进度
+	mux.HandleFunc("/api/content-pipeline/jobs/latest", a.withMerchantAuth(a.handleContentPipelineLatest))
+	mux.HandleFunc("/api/content-pipeline/jobs/", a.withMerchantAuth(a.handleContentPipelineJobRoutes))
+	mux.HandleFunc("/api/content-pipeline/trigger", a.withMerchantAuth(a.handleContentPipelineTrigger))
 	mux.HandleFunc("/api/ai/execute", a.withPlanGuard(a.handleAIExecute))
 	mux.HandleFunc("/api/ai/process", a.withPlanGuard(a.handleAIProcess))
 	mux.HandleFunc("/api/ai/requests/", a.withMerchantAuth(a.handleAIRequestRoutes))

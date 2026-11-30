@@ -517,6 +517,31 @@ const industryPromptFooter = `
 【其他】
 1.中文Markdown,段落\n\n分隔,重点**加粗** 2.数据具体不模糊 3.分析有深度可执行 4.图表列表贴合行业特性`
 
+// industryBrevityPrompt 行业批次统一输出精简约束（2026-12-01）。
+//
+// 为什么加在末尾而不是逐条改上面的字数要求
+//   上面 7 批提示词里散落着「600+字」「500+字」以及「12 个图表 / 10 行列表」这类
+//   数量硬要求，逐条改要动 7 段几千字的提示词，且这些提示词还存了一份在 ai_prompts
+//   表（industry.batch1~7），改代码常量不覆盖库里的值，很容易漏改一半。
+//   统一在 industryBatchPrompt() 返回值末尾追加一段「最高优先级覆盖」，代码默认值与
+//   库里的可编辑值同时生效，一处改动管住全部 7 批。
+//
+// 为什么要压
+//   行业数据只产出「行业数据」这一个页面，但实测单轮 completion 26.5 万 token，
+//   占全链路 41%，是最大的单项支出。前端行业页只读其中 10 个章节的正文与图表，
+//   600 字级的行业长文属于明显过量。压缩只动「文字长度」和「数组行数」，
+//   JSON 的键名、层级、嵌套一个不动，前端读取口径完全不变。
+const industryBrevityPrompt = `
+
+【输出精简 · 最高优先级，覆盖上文所有「字数」与「数量」要求】
+1. 所有 Markdown 文本字段压到 100–160 字：只写「结论 + 关键数字 + 一条可执行动作」，删掉行业背景、方法论、意义阐述、指标定义复述。
+2. 上文出现「600+字」「500+字」「400+字」的字段，一律按 100–160 字执行；出现「300+字」「200+字」「150+字」的字段，按 60–90 字执行。
+3. 数组类字段（category_profit / cost_structure / region_profiles / monthly_strategy 等）条目数量一条都不能少，但每条内部的文字描述压到 25 字以内。
+4. charts 每批只给 2–3 个最有信息量的，每个 series 最多 2 条，数据点 8–10 个。
+5. data_lists 每批只给 2–3 个，行数 3–5 行，列一个都不能少。
+6. JSON 的键名、层级、嵌套结构绝对不许改动、不许缺失，只压缩文字长度和数组行数。
+7. 不要为了凑篇幅复述指标定义、行业常识、公开数据来源；没有真实数据的字段写「暂无公开数据」。`
+
 // industryBatch 描述一个生成批次：索引、名称、覆盖章节、对应提示词。
 // 6 批拆分见《行业数据流式传输实现方案.md》3.1 节，章节按 6 波渐进出现。
 type industryBatch struct {
@@ -784,11 +809,12 @@ var industryBatches = []industryBatch{
 }
 
 // industryBatchPrompt 返回指定批次的提示词：优先 DB（可编辑），缺失回退代码默认。
+// 末尾统一追加 industryBrevityPrompt（输出精简约束），代码默认值与库里可编辑值同时生效。
 func industryBatchPrompt(batch industryBatch) string {
 	if v := getPrompt(batch.PromptKey); v != "" {
-		return v
+		return v + industryBrevityPrompt
 	}
-	return batch.Prompt
+	return batch.Prompt + industryBrevityPrompt
 }
 
 // industryFormatWarningPrompt 行业数据重试时的格式警告模板（ai_prompts 表 industry.format-warning 存储）：

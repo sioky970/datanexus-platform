@@ -187,6 +187,34 @@ func executionPlanTruncate(text string, maxBytes int) string {
 	return text[:maxBytes] + "\n...（已截断）"
 }
 
+// executionPlanTruncateSmart 按 rune 计量的「保头保尾」截断（2026-12-01）。
+//
+// 两个问题一次解决：
+//  1. 原来按 len(text) 字节截断，中文会被从多字节字符中间切断，末尾留下半个汉字
+//     （UTF-8 非法序列），模型读到的是乱码，等于白花钱。
+//  2. 采集事实文本的结构是「身份锚点 → 日运营记录 → 关键词排名」。原来的
+//     executionPlanTruncate 只保留头部，把排在末尾的关键词排名、渠道数据整段丢掉，
+//     关键词类页面等于拿不到词数据，只能写「数据未采集」——既浪费了采集成本，
+//     又让压缩变成了质量事故。
+//
+// 现在保留头部 headShare 比例（最近日期的经营记录）+ 尾部其余部分（排名/渠道等
+// 结构化清单），中间明确标注省略，模型能看出数据是连续的。
+func executionPlanTruncateSmart(text string, maxRunes int, headShare float64) string {
+	text = strings.TrimSpace(text)
+	runes := []rune(text)
+	if maxRunes <= 0 || len(runes) <= maxRunes {
+		return text
+	}
+	if headShare <= 0 || headShare >= 1 {
+		headShare = 0.6
+	}
+	headN := int(float64(maxRunes) * headShare)
+	tailN := maxRunes - headN
+	return string(runes[:headN]) +
+		fmt.Sprintf("\n…（中间省略 %d 字，结构与口径不变）…\n", len(runes)-maxRunes) +
+		string(runes[len(runes)-tailN:])
+}
+
 func (a *app) executionPlanShopName(shopID string) string {
 	if strings.TrimSpace(shopID) == "" {
 		return ""
@@ -213,11 +241,14 @@ func (a *app) buildExecutionPlanContext(ctx context.Context, execCtx *workflowEx
 	}
 
 	// 1) 采集入库数据（复用工作流数据装载：日常运营 + 关键词排名 + 渠道 + 灵活数据 + flow_daily）
+	// 上下文体积（2026-12-01 调）：实测这个 userPrompt 会被原样复制进 7 次 AI 调用
+	// （A 组 + 四周期 + 保障 + 图表），每多 1 字就是 7 份的钱。日明细压到 3800 字、
+	// 保留尾部关键词排名，渠道压到 1200 字，覆盖 30 天趋势足够。
 	if collected, err := a.loadWorkflowShopOperationData(execCtx); err != nil {
 		log.Printf("[plan] load operation data failed: %v", err)
 	} else {
-		out.FactsText = executionPlanTruncate(toStringLoose(collected["collectTaskFactsText"]), 26000)
-		out.ChannelText = executionPlanTruncate(toStringLoose(collected["channelText"]), 8000)
+		out.FactsText = executionPlanTruncateSmart(toStringLoose(collected["collectTaskFactsText"]), 3800, 0.62)
+		out.ChannelText = executionPlanTruncateSmart(toStringLoose(collected["channelText"]), 1200, 0.7)
 		if stats, ok := collected["collectTaskStats"].(map[string]interface{}); ok {
 			out.HasFacts = workflowMustBool(stats["hasData"])
 		}
@@ -1344,7 +1375,9 @@ func (a *app) executionPlanPreviousPlan(userID, shopID string) (string, string, 
 			}
 		}
 	}
-	text := executionPlanTruncate(strings.Join(lines, "\n"), 8000)
+	// 上期方案只用于「延续与纠偏」，摘要 + 关键词微调 + 月目标足够，不需要全文。
+	// 这段每次生成都会拼进 7 次 AI 调用，压到 5000 字（约 1.7k token）即可。
+	text := executionPlanTruncateSmart(strings.Join(lines, "\n"), 1700, 0.8)
 	rootID := ""
 	if rootPlanID.Valid {
 		rootID = strings.TrimSpace(rootPlanID.String)
@@ -1690,6 +1723,11 @@ func (a *app) executePlanExecutionGenerateNode(execCtx *workflowExecutionContext
 	// 周期化生成（2026-11-12）：原 B 组一次性输出四周期共用的诊断 / 策略 / 指标 / 攻防 / 复盘，
 	// 导致切换周期时除目标值与行动计划外内容完全相同。改为每个周期各调用一次，
 	// 各自输出该周期的 summary / actionPhases / diagnosis / strategies / kpis / offenseDefense / review。
+	//
+	// 数量减半（2026-12-01）：实测四周期调用单轮 completion 21.8 万 token、产出 117KB JSON，
+	// 是仅次于行业数据的第二大支出。前端每个周期是一屏看板，字段数组超过 6~8 条后
+	// 滚动条之外根本没人看，原「≥8 条问题 / ≥10 个 KPI / ≥4 组复盘」属于纯体量浪费。
+	// 这里把各项下限整体砍半，字段结构与字段含义一个不动，前端渲染逻辑零改动。
 	type executionPlanPeriodCall struct {
 		key   string
 		name  string
@@ -1702,41 +1740,41 @@ func (a *app) executePlanExecutionGenerateNode(execCtx *workflowExecutionContext
 			key:   "day",
 			name:  "日度",
 			scope: today.Format("2006-01-02") + " 单日",
-			rule: "actionPhases 固定 1 个阶段（phase 写「今日」，theme 写当日主线），任务 12~15 条；\n" +
-				"diagnosis.problems 与 opportunities 各 ≥ 8 条；strategies ≥ 6 条且每条 points ≥ 5 条；\n" +
-				"kpis ≥ 10 条，freq 全部写「每日」；\n" +
-				"offenseDefense.offense ≥ 6 条、defense ≥ 6 条、dailyBoard ≥ 8 条、scoring ≥ 2 条（period 写「每日」）；\n" +
-				"review ≥ 3 组，cadence 写「每日」或「当日」，每组 items ≥ 5 条。",
+			rule: "actionPhases 固定 1 个阶段（phase 写「今日」，theme 写当日主线），任务 6~8 条；\n" +
+				"diagnosis.problems 与 opportunities 各 4 条；strategies 3 条且每条 points 3 条；\n" +
+				"kpis 6 条，freq 全部写「每日」；\n" +
+				"offenseDefense.offense 3 条、defense 3 条、dailyBoard 4 条、scoring 2 条（period 写「每日」）；\n" +
+				"review 2 组，cadence 写「每日」或「当日」，每组 items 3 条。",
 		},
 		{
 			key:   "week",
 			name:  "周度",
 			scope: weekStart.Format("2006-01-02") + " ~ " + weekStart.AddDate(0, 0, 6).Format("2006-01-02"),
-			rule: "actionPhases 固定 3 个阶段（周初 / 周中 / 周末），每阶段任务 12~15 条；\n" +
-				"diagnosis.problems 与 opportunities 各 ≥ 8 条；strategies ≥ 8 条且每条 points ≥ 5 条；\n" +
-				"kpis ≥ 10 条，freq 写「每日」或「每周」；\n" +
-				"offenseDefense.offense ≥ 6 条、defense ≥ 6 条、dailyBoard ≥ 8 条、scoring ≥ 2 条（period 写「每周」）；\n" +
-				"review ≥ 4 组，cadence 写「每日」或「每周」，每组 items ≥ 5 条。",
+			rule: "actionPhases 固定 3 个阶段（周初 / 周中 / 周末），每阶段任务 6~8 条；\n" +
+				"diagnosis.problems 与 opportunities 各 4 条；strategies 4 条且每条 points 3 条；\n" +
+				"kpis 6 条，freq 写「每日」或「每周」；\n" +
+				"offenseDefense.offense 3 条、defense 3 条、dailyBoard 4 条、scoring 2 条（period 写「每周」）；\n" +
+				"review 2 组，cadence 写「每日」或「每周」，每组 items 3 条。",
 		},
 		{
 			key:   "month",
 			name:  "月度",
 			scope: today.Format("2006-01-02") + " ~ " + today.AddDate(0, 1, -1).Format("2006-01-02"),
-			rule: "actionPhases 固定 4 个阶段（第 1-2 周 / 第 3-4 周 / 第 5-8 周 / 第 9-12 周），每阶段任务 14~18 条；\n" +
-				"diagnosis.problems 与 opportunities 各 ≥ 8 条；strategies ≥ 8 条且每条 points ≥ 5 条；\n" +
-				"kpis ≥ 10 条，freq 写「每周」或「每月」；\n" +
-				"offenseDefense.offense ≥ 6 条、defense ≥ 6 条、dailyBoard ≥ 8 条、scoring ≥ 3 条（period 写「每周」或「每月」）；\n" +
-				"review ≥ 4 组，cadence 写「每周」或「每月」，每组 items ≥ 5 条。",
+			rule: "actionPhases 固定 4 个阶段（第 1-2 周 / 第 3-4 周 / 第 5-8 周 / 第 9-12 周），每阶段任务 7~9 条；\n" +
+				"diagnosis.problems 与 opportunities 各 4 条；strategies 4 条且每条 points 3 条；\n" +
+				"kpis 6 条，freq 写「每周」或「每月」；\n" +
+				"offenseDefense.offense 3 条、defense 3 条、dailyBoard 4 条、scoring 2 条（period 写「每周」或「每月」）；\n" +
+				"review 2 组，cadence 写「每周」或「每月」，每组 items 3 条。",
 		},
 		{
 			key:   "quarter",
 			name:  "季度",
 			scope: today.Format("2006-01-02") + " ~ " + today.AddDate(0, 3, -1).Format("2006-01-02"),
-			rule: "actionPhases 固定 3 个阶段（第 1 个月 / 第 2 个月 / 第 3 个月），每阶段任务 16~20 条；\n" +
-				"diagnosis.problems 与 opportunities 各 ≥ 8 条；strategies ≥ 8 条且每条 points ≥ 5 条；\n" +
-				"kpis ≥ 10 条，freq 写「每月」或「每季」；\n" +
-				"offenseDefense.offense ≥ 6 条、defense ≥ 6 条、dailyBoard ≥ 8 条、scoring ≥ 3 条（period 写「每月」或「每季」）；\n" +
-				"review ≥ 4 组，cadence 写「每月」或「每季」，每组 items ≥ 5 条。",
+			rule: "actionPhases 固定 3 个阶段（第 1 个月 / 第 2 个月 / 第 3 个月），每阶段任务 8~10 条；\n" +
+				"diagnosis.problems 与 opportunities 各 4 条；strategies 4 条且每条 points 3 条；\n" +
+				"kpis 6 条，freq 写「每月」或「每季」；\n" +
+				"offenseDefense.offense 3 条、defense 3 条、dailyBoard 4 条、scoring 2 条（period 写「每月」或「每季」）；\n" +
+				"review 2 组，cadence 写「每月」或「每季」，每组 items 3 条。",
 		},
 	}
 
