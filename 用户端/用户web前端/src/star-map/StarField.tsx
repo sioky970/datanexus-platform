@@ -112,6 +112,10 @@ export default function StarField({ isDark, domains, dim = 1 }: StarFieldProps) 
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+    // 低端设备：核心数或内存偏低时直接减半粒子，避免首帧就掉帧
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    const lowEnd = (nav.hardwareConcurrency ?? 8) <= 4 || (nav.deviceMemory ?? 8) <= 4;
+
     let w = 0;
     let h = 0;
     let dpr = 1;
@@ -134,7 +138,7 @@ export default function StarField({ isDark, domains, dim = 1 }: StarFieldProps) 
 
     const buildParticles = () => {
       const area = w * h;
-      const factor = reduceMotion ? 0 : area > 520_000 ? 1 : 0.46;
+      const factor = reduceMotion ? 0 : (lowEnd ? 0.42 : 1) * (area > 520_000 ? 1 : 0.46);
       const palette = theme.palette;
       particles = [];
 
@@ -142,11 +146,23 @@ export default function StarField({ isDark, domains, dim = 1 }: StarFieldProps) 
         for (let i = 0; i < n; i++) {
           const z = bucket === "dust" ? rand(0.18, 0.52) : bucket === "star" ? rand(0.45, 0.84) : rand(0.82, 1);
           const spd = bucket === "dust" ? rand(0.000012, 0.000036) : rand(0.000018, 0.000062);
+          // 色温：绝大多数是冷白，少量暖白与玫瑰色，避免整屏同一色温显得像贴图
+          const roll = Math.random();
+          const color =
+            bucket === "dust"
+              ? palette[Math.floor(Math.random() * palette.length)]
+              : roll > 0.972
+                ? "#ffd9ec"
+                : roll > 0.942
+                  ? "#ffe6c2"
+                  : roll > 0.902
+                    ? "#dbe7ff"
+                    : palette[Math.floor(Math.random() * palette.length)];
           particles.push({
             nx: Math.random(),
             ny: Math.random(),
             z,
-            r: bucket === "dust" ? rand(0.35, 0.8) : bucket === "star" ? rand(0.7, 1.35) : rand(1.3, 1.9),
+            r: bucket === "dust" ? rand(0.35, 0.8) : bucket === "star" ? rand(0.7, 1.35) : rand(1.5, 2.2),
             vx: rand(-spd, spd),
             vy: rand(-spd, spd) * 0.8,
             base:
@@ -159,7 +175,7 @@ export default function StarField({ isDark, domains, dim = 1 }: StarFieldProps) 
             // 亮星呼吸得慢而明显，微尘几乎不动，避免整屏都在闪（会显廉价）
             speed: bucket === "bright" ? rand(0.0003, 0.0007) : rand(0.0006, 0.0018),
             bucket,
-            color: palette[Math.floor(Math.random() * palette.length)],
+            color,
           });
         }
       };
@@ -339,15 +355,18 @@ export default function StarField({ isDark, domains, dim = 1 }: StarFieldProps) 
             if (p.ny < -0.02) p.ny = 1.02;
             if (p.ny > 1.02) p.ny = -0.02;
           }
+          // 两个不同频率的正弦叠加，闪烁更像大气的闪烁而不是机械呼吸
+          const tw1 = 0.5 + 0.5 * Math.sin(now * p.speed + p.phase);
+          const tw2 = 0.5 + 0.5 * Math.sin(now * p.speed * 2.63 + p.phase * 1.7);
           const twinkle =
             p.bucket === "bright"
-              ? 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(now * p.speed + p.phase))
-              : 0.78 + 0.22 * Math.sin(now * p.speed + p.phase);
+              ? 0.45 + 0.55 * (0.72 * tw1 + 0.28 * tw2)
+              : 0.8 + 0.2 * tw1;
           const alpha = p.base * twinkle * dimSmooth;
           if (alpha <= 0.012) continue;
 
-          let px = p.nx * w + pointer.x * p.z * 11;
-          let py = p.ny * h + pointer.y * p.z * 11;
+          let px = p.nx * w + pointer.x * p.z * 14;
+          let py = p.ny * h + pointer.y * p.z * 14;
 
           // 轻斥力：被光标推开再回位，比整体跟随更像空间
           if (withRepel && !single) {
@@ -364,22 +383,35 @@ export default function StarField({ isDark, domains, dim = 1 }: StarFieldProps) 
 
           ctx.globalAlpha = Math.min(1, alpha);
           if (p.bucket === "bright") {
-            // 亮星：预烘焙的十字芒 sprite，一次 drawImage 代替每帧两段渐变
-            const s = p.r * 17;
+            // 亮星：柔光 + 预烘焙十字芒，加法混合叠出真实曝光
+            const glow = glowSprite(p.color);
+            if (glow) {
+              const gs = p.r * 34;
+              ctx.globalCompositeOperation = "lighter";
+              ctx.globalAlpha = Math.min(1, alpha) * 0.22;
+              ctx.drawImage(glow, px - gs / 2, py - gs / 2, gs, gs);
+              ctx.globalAlpha = Math.min(1, alpha);
+            }
+            const s = p.r * 20;
             const sprite = flareSprite(p.color);
             if (sprite) ctx.drawImage(sprite, px - s / 2, py - s / 2, s, s);
+            ctx.globalCompositeOperation = "source-over";
             continue;
           }
           ctx.fillStyle = p.color;
           ctx.beginPath();
           ctx.arc(px, py, p.r, 0, Math.PI * 2);
           ctx.fill();
-          // 近层普通星带一层柔光
+          // 近层普通星带一层柔光（同样用 sprite，避免每帧建渐变）
           if (p.bucket === "star" && p.z > 0.74) {
-            ctx.globalAlpha = Math.min(1, alpha) * 0.24;
-            ctx.beginPath();
-            ctx.arc(px, py, p.r * 3, 0, Math.PI * 2);
-            ctx.fill();
+            const glow = glowSprite(p.color);
+            if (glow) {
+              const gs = p.r * 9;
+              ctx.globalCompositeOperation = "lighter";
+              ctx.globalAlpha = Math.min(1, alpha) * 0.2;
+              ctx.drawImage(glow, px - gs / 2, py - gs / 2, gs, gs);
+              ctx.globalCompositeOperation = "source-over";
+            }
           }
         }
       };
@@ -510,7 +542,7 @@ function flareSprite(color: string): HTMLCanvasElement | null {
   if (flareCache.has(color)) return flareCache.get(color) ?? null;
   if (typeof document === "undefined") return null;
 
-  const SIZE = 96;
+  const SIZE = 128;
   const half = SIZE / 2;
   const c = document.createElement("canvas");
   c.width = SIZE;
@@ -521,32 +553,35 @@ function flareSprite(color: string): HTMLCanvasElement | null {
     return null;
   }
 
-  // 中心光球
-  const core = x.createRadialGradient(half, half, 0, half, half, half * 0.46);
+  // 中心光球：白核 → 色晕 → 透明，用多段衰减模拟指数软边（drei Stars 的软点思路）
+  const core = x.createRadialGradient(half, half, 0, half, half, half * 0.52);
   core.addColorStop(0, "rgba(255,255,255,1)");
-  core.addColorStop(0.28, hexAlpha(color, 0.62));
-  core.addColorStop(0.6, hexAlpha(color, 0.16));
+  core.addColorStop(0.16, "rgba(255,255,255,0.96)");
+  core.addColorStop(0.34, hexAlpha(color, 0.5));
+  core.addColorStop(0.62, hexAlpha(color, 0.13));
   core.addColorStop(1, hexAlpha(color, 0));
   x.fillStyle = core;
   x.beginPath();
-  x.arc(half, half, half * 0.46, 0, Math.PI * 2);
+  x.arc(half, half, half * 0.52, 0, Math.PI * 2);
   x.fill();
 
-  // 四向光芒：长横 + 短竖，接近真实镜头的十字星芒
+  // 星芒：长横 + 中竖 + 两条极淡斜芒，接近真实镜头的衍射
   x.globalCompositeOperation = "lighter";
-  const rays: Array<[number, number, number, number]> = [
-    [1, 0, 0.98, 0.9],
-    [-1, 0, 0.98, 0.9],
-    [0, 1, 0.62, 0.5],
-    [0, -1, 0.62, 0.5],
+  const rays: Array<[number, number, number, number, number]> = [
+    [1, 0, 0.99, 0.85, 1.1],
+    [-1, 0, 0.99, 0.85, 1.1],
+    [0, 1, 0.7, 0.5, 1],
+    [0, -1, 0.7, 0.5, 1],
+    [0.72, 0.72, 0.4, 0.16, 0.8],
+    [-0.72, -0.72, 0.4, 0.16, 0.8],
   ];
-  for (const [dx, dy, len, a] of rays) {
+  for (const [dx, dy, len, a, lw] of rays) {
     const g = x.createLinearGradient(half, half, half + dx * half * len, half + dy * half * len);
     g.addColorStop(0, hexAlpha(color, a));
-    g.addColorStop(0.42, hexAlpha(color, a * 0.22));
+    g.addColorStop(0.38, hexAlpha(color, a * 0.24));
     g.addColorStop(1, hexAlpha(color, 0));
     x.strokeStyle = g;
-    x.lineWidth = 1.2;
+    x.lineWidth = lw;
     x.beginPath();
     x.moveTo(half, half);
     x.lineTo(half + dx * half * len, half + dy * half * len);
@@ -554,6 +589,37 @@ function flareSprite(color: string): HTMLCanvasElement | null {
   }
 
   flareCache.set(color, c);
+  return c;
+}
+
+/* ── 柔光 sprite（按颜色缓存）──
+   亮星的大范围光晕，加法混合叠加，避免每帧 createRadialGradient。 */
+const glowCache = new Map<string, HTMLCanvasElement | null>();
+
+function glowSprite(color: string): HTMLCanvasElement | null {
+  if (glowCache.has(color)) return glowCache.get(color) ?? null;
+  if (typeof document === "undefined") return null;
+
+  const SIZE = 64;
+  const half = SIZE / 2;
+  const c = document.createElement("canvas");
+  c.width = SIZE;
+  c.height = SIZE;
+  const x = c.getContext("2d");
+  if (!x) {
+    glowCache.set(color, null);
+    return null;
+  }
+
+  const g = x.createRadialGradient(half, half, 0, half, half, half);
+  g.addColorStop(0, hexAlpha(color, 0.55));
+  g.addColorStop(0.32, hexAlpha(color, 0.2));
+  g.addColorStop(0.66, hexAlpha(color, 0.05));
+  g.addColorStop(1, hexAlpha(color, 0));
+  x.fillStyle = g;
+  x.fillRect(0, 0, SIZE, SIZE);
+
+  glowCache.set(color, c);
   return c;
 }
 

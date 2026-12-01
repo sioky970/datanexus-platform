@@ -15,7 +15,7 @@
  * 所以这里的文字一律走浅色，不再按 isDark 分两套。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowUpRight, RotateCcw } from "lucide-react";
 import StarField from "./StarField";
 import ForesightPanel from "./ForesightPanel";
@@ -34,6 +34,19 @@ interface StarMapHomeProps {
   /** 当前账号被授权的页面 id；null = 全部可见 */
   visibleIds: Set<string> | null;
   onOpenPage: (id: string) => void;
+  /**
+   * 打开页面预览弹窗：星图里点行星先就地看完整页面，
+   * 弹窗顶部再给「前往完整页面」跳传统路由。
+   */
+  onPeekPage: (page: PeekTarget) => void;
+}
+
+/** 页面预览目标：id 用于挂载页面组件，label 用于弹窗标题 */
+interface PeekTarget {
+  id: string;
+  label: string;
+  labelEn: string;
+  domainLabel?: string;
 }
 
 interface PlacedPlanet {
@@ -57,7 +70,90 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
 /** 行星环半径：页面越多环越大（3→114 / 8→174） */
 const ringRadius = (domain: StarDomain, scale: number) => (78 + domain.pages.length * 12) * scale;
 
-export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapHomeProps) {
+/**
+ * 恒星铭牌（2026-12-01）
+ *
+ * 结构：引线 → 阶段名 → 定位句（悬停/聚焦时展开）。
+ *
+ * 为什么要自己量宽度：定位句默认是 `max-height: 0` 收起的，但它的宽度仍然参与
+ * 父级的宽度计算（flex column 的宽度由最宽子项决定）。如果不管，一块只写两个字
+ * 的牌子会被那句看不见的定位句撑到 110px 宽，左右各留一片空地，看着像一条黑胶布。
+ * 所以分两档宽度：收起 = 名字宽，展开 = 定位句宽。两档都是具体像素，宽度过渡
+ * 才有得插值（`width: auto` 无法过渡），悬停时从中心向两侧撑开、同时向下长高。
+ */
+function StarPlacard({
+  color,
+  label,
+  tagline,
+  open,
+  hidden,
+}: {
+  color: string;
+  label: string;
+  tagline: string;
+  open: boolean;
+  /** 聚焦态整块让位（左上角已有同样的信息） */
+  hidden: boolean;
+}) {
+  const plateRef = useRef<HTMLSpanElement>(null);
+  const nameRef = useRef<HTMLSpanElement>(null);
+  const tagRef = useRef<HTMLSpanElement>(null);
+  const [widths, setWidths] = useState<{ closed: number; open: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const plate = plateRef.current;
+    const name = nameRef.current;
+    const tag = tagRef.current;
+    if (!plate || !name || !tag) return;
+
+    // 测之前先把牌子放回 auto：宽度一旦被写死，nowrap 的定位句会被父宽裁掉，
+    // 量到的就不是文本真实宽度了。
+    const prev = plate.style.width;
+    if (prev) plate.style.width = "auto";
+
+    const cs = getComputedStyle(plate);
+    const chrome =
+      parseFloat(cs.paddingLeft) +
+      parseFloat(cs.paddingRight) +
+      parseFloat(cs.borderLeftWidth) +
+      parseFloat(cs.borderRightWidth);
+    const closed = Math.ceil(name.getBoundingClientRect().width + chrome);
+    const opened = Math.ceil(tag.getBoundingClientRect().width + chrome);
+
+    if (prev) plate.style.width = prev;
+    setWidths({ closed, open: Math.max(closed, opened) });
+  }, [label, tagline]);
+
+  const style = {
+    top: "calc(50% + 16px)",
+    "--c": color,
+    opacity: hidden ? 0 : undefined,
+  } as CSSProperties;
+
+  return (
+    <span
+      className="sm-placard pointer-events-none absolute left-1/2 flex -translate-x-1/2 select-none flex-col items-center"
+      data-open={open || undefined}
+      style={style}
+    >
+      <span className="sm-placard__leader" aria-hidden="true" />
+      <span
+        className="sm-placard__plate"
+        ref={plateRef}
+        style={widths ? { width: open ? widths.open : widths.closed } : undefined}
+      >
+        <span className="sm-placard__name" ref={nameRef}>
+          {label}
+        </span>
+        <span className="sm-placard__tagline" ref={tagRef}>
+          {tagline.replace(/\s*·\s*/g, "，")}
+        </span>
+      </span>
+    </span>
+  );
+}
+
+export default function StarMapHome({ isDark, visibleIds, onOpenPage, onPeekPage }: StarMapHomeProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -190,6 +286,7 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
   /* ── 窄屏降级：不做星图，改成四段纵向轨道 ── */
   if (narrow) {
     return (
+      <>
       <div className="sm-scroll absolute inset-0 overflow-y-auto" style={{ background: canvasBg }}>
         <div
           className={`sm-aurora pointer-events-none absolute inset-0 ${isDark ? "" : "sm-aurora--dusk"}`}
@@ -216,7 +313,19 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
                   {d.pages.map((p) => (
                     <button
                       key={p.id}
-                      onClick={() => onOpenPage(p.id)}
+                      onClick={() => {
+                        // 虚拟页（谋势三颗）没有后端路由，窄屏同样走预判面板
+                        if (p.virtual) {
+                          setForesightTab(VIRTUAL_TAB[p.id] ?? 0);
+                          return;
+                        }
+                        onPeekPage({
+                          id: p.id,
+                          label: p.label,
+                          labelEn: p.labelEn,
+                          domainLabel: d.label,
+                        });
+                      }}
                       className="rounded-full border border-white/12 px-3 py-1.5 text-xs text-slate-300 transition-colors hover:border-white/32 hover:text-white"
                     >
                       {p.label}
@@ -228,6 +337,15 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
           </div>
         </div>
       </div>
+
+      {/* 窄屏也要能开预判面板；面板本身 portal 到 body，fixed 定位不受这里影响 */}
+      {foresightTab !== null && (
+        <ForesightPanel
+          initialSection={foresightTab}
+          onClose={() => setForesightTab(null)}
+        />
+      )}
+      </>
     );
   }
 
@@ -344,6 +462,7 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
                   left: -r,
                   top: -r,
                   borderColor: `${d.color}${isFocused || hovered ? "66" : "2e"}`,
+                  boxShadow: `0 0 38px -16px ${d.color}`,
                   opacity: focused && !isFocused ? 0 : 1,
                   transition: "border-color 400ms, opacity 400ms",
                 }}
@@ -396,58 +515,51 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
                   className="pointer-events-none absolute rounded-full border"
                   style={{ width: 58, height: 58, borderColor: `${d.color}8c` }}
                 />
+                {/* 镜头星芒：极淡的横/纵光条，只做氛围，不参与命中 */}
                 <span
-                  className="relative block rounded-full transition-transform duration-500 group-hover:scale-110"
-                  style={{
-                    width: 34,
-                    height: 34,
-                    background: `radial-gradient(circle at 34% 30%, #ffffff 0%, ${d.color} 46%, ${d.color} 100%)`,
-                    boxShadow: `0 0 22px ${d.glow}, 0 0 64px ${d.glow}`,
-                  }}
+                  className="sm-star-flare sm-star-flare--x pointer-events-none absolute"
+                  style={{ "--c": d.color } as CSSProperties}
+                  aria-hidden="true"
+                />
+                <span
+                  className="sm-star-flare sm-star-flare--y pointer-events-none absolute"
+                  style={{ "--c": d.color } as CSSProperties}
+                  aria-hidden="true"
+                />
+                {/* 恒星本体：球面明暗 + 表面纹理 + 临边变暗，全部走 CSS 渐变（无贴图） */}
+                <span
+                  className="sm-star-body relative block rounded-full transition-transform duration-500 group-hover:scale-110"
+                  style={
+                    { width: 34, height: 34, "--c": d.color, "--glow": d.glow } as CSSProperties
+                  }
+                  aria-hidden="true"
                 />
 
-                {/* 恒星标签：默认只留「序号 + 阶段 + 页数」，tagline 悬停/聚焦才展开，
-                    避免常驻文字与轨道上的行星标签互相压字 */}
-                <span
-                  className="pointer-events-none absolute left-1/2 top-[50px] flex w-[176px] -translate-x-1/2 flex-col items-center rounded-2xl px-2 py-1.5"
-                  style={{
-                    background: isDark
-                      ? "radial-gradient(ellipse at center, rgba(5,7,15,0.86) 0%, rgba(5,7,15,0.38) 48%, rgba(5,7,15,0) 78%)"
-                      : "radial-gradient(ellipse at center, rgba(22,35,61,0.9) 0%, rgba(22,35,61,0.45) 48%, rgba(22,35,61,0) 78%)",
-                  }}
-                >
-                  <span className="flex items-baseline gap-1.5">
-                    <span
-                      className="font-mono text-[9.5px] tracking-[0.22em]"
-                      style={{ color: d.color, opacity: 0.9 }}
-                    >
-                      {d.index}
-                    </span>
-                    <span className="sm-label-shadow text-[16px] font-semibold tracking-[0.14em] text-white">
-                      {d.label}
-                    </span>
-                  </span>
-                  <span
-                    className="mt-0.5 rounded-full border px-2 py-[1px] text-[9.5px]"
-                    style={{
-                      borderColor: `${d.color}3d`,
-                      color: d.color,
-                      background: "rgba(8,11,20,0.72)",
-                    }}
-                  >
-                    {d.pages.length} 页
-                  </span>
-                  <span
-                    className="mt-1 whitespace-nowrap text-[10.5px] tracking-wide text-slate-400"
-                    style={{
-                      opacity: hovered || isFocused ? 1 : 0,
-                      transform: hovered || isFocused ? "translateY(0)" : "translateY(-3px)",
-                      transition: "opacity 260ms, transform 260ms",
-                    }}
-                  >
-                    {d.tagline}
-                  </span>
-                </span>
+                {/* ── 恒星铭牌（2026-12-01 重构）──
+                    原来这里是两套并存、内容重复的东西：星体上方一块常驻的「阶段名 + 定位句」，
+                    星体下方又一个「01 阶段 / N 页」，悬停再浮出第三次 tagline。同一个名字
+                    在圆心上下各出现一次，信息翻倍、注意力被劈开。
+
+                    现在只留星体正下方这一块铭牌：
+                      引线 → 阶段名 → 定位句（悬停/聚焦展开）
+                    - 序号与页数已按验收意见去掉（2026-12-01）：星图上「第几阶段」由恒星
+                      的相对位置和领域色已经说清楚，页数是打开之后才知道也不迟的信息，
+                      两者都只是给这块牌子添边角、抢阶段名的注意力。页数保留在按钮的
+                      aria-label 里，读屏用户仍能听到「共 N 个页面」；
+                    - 牌底是半透明深色 + 16% 描边：文字始终压在稳定底色上，
+                      不再靠多层 textShadow 硬撑对比度（那会让字发虚、边缘起毛）；
+                    - 星图在深浅两套主题下都是深色场景（见文件头注释），
+                      所以铭牌一律深底浅字，不再按 isDark 分叉成「深蓝底 + 深色字」；
+                    - 整块就是恒星按钮的一部分，点铭牌等于点恒星，命中区顺势变大。 */}
+                {/* 聚焦态整块让位：左上角「返回星系」旁已经写了阶段名 + 定位句，
+                    铭牌再挂一遍就是重复；且镜头推近 1.72× 后会压住下方的行星标签。 */}
+                <StarPlacard
+                  color={d.color}
+                  label={d.label}
+                  tagline={d.tagline}
+                  open={hovered || isFocused}
+                  hidden={!!focused}
+                />
               </button>
             </div>
           );
@@ -466,14 +578,21 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
                   setForesightTab(VIRTUAL_TAB[p.page.id] ?? 0);
                   return;
                 }
-                onOpenPage(p.page.id);
+                // 其余行星：先在弹窗里就地预览完整页面，跳不跳由用户决定
+                setTip(null);
+                onPeekPage({
+                  id: p.page.id,
+                  label: p.page.label,
+                  labelEn: p.page.labelEn,
+                  domainLabel: p.domain.label,
+                });
               }}
               onMouseEnter={() => showTip(p.page, p.domain, p.x, p.y)}
               onMouseLeave={() => hideTip(p.page.id)}
               onFocus={() => showTip(p.page, p.domain, p.x, p.y)}
               onBlur={() => hideTip(p.page.id)}
               aria-label={`${p.page.label} · ${p.domain.label}阶段`}
-              className="sm-planet group absolute flex flex-col items-center outline-none"
+              className="sm-planet group absolute z-[5] flex flex-col items-center outline-none hover:z-[9] focus-visible:z-[9]"
               style={{
                 left: p.x,
                 top: p.y,
@@ -485,47 +604,50 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage }: StarMapH
                     ? 0.42
                     : 1,
                 transition: "opacity 260ms",
-                zIndex: 5,
               }}
             >
               <span
-                className="sm-planet-halo pointer-events-none absolute left-1/2 top-[4.5px] rounded-full"
+                className="sm-planet-halo pointer-events-none absolute left-1/2 top-[6px] rounded-full"
                 aria-hidden="true"
                 style={{
-                  width: 34,
-                  height: 34,
-                  marginLeft: -17,
-                  marginTop: -17,
+                  width: 36,
+                  height: 36,
+                  marginLeft: -18,
+                  marginTop: -18,
                   background: `radial-gradient(circle, ${p.domain.glow} 0%, transparent 68%)`,
                 }}
               />
-              <span
-                className="relative flex h-[9px] w-[9px] items-center justify-center rounded-full transition-transform duration-300 group-hover:scale-[1.7] group-focus-visible:scale-[1.7]"
-                style={{
-                  background: p.domain.color,
-                  boxShadow: `0 0 10px ${p.domain.glow}`,
-                }}
-              >
-                {/* 虚拟节点（尚无后端页面）用虚线环标注，避免误以为是正式页面 */}
-                {p.page.virtual && (
-                  <span
-                    className="pointer-events-none absolute inset-[-6px] rounded-full border border-dashed"
-                    style={{ borderColor: `${p.domain.color}99` }}
-                  />
-                )}
+              {/* 悬停/键盘聚焦时：球体与标签作为一个整体等比放大。
+                  用 transform 而不是改字号，避免回流；外层按钮是绝对定位，
+                  放大也不会挤动相邻行星。 */}
+              <span className="sm-planet-stage relative flex flex-col items-center">
                 <span
-                  className="sm-twinkle absolute rounded-full"
-                  style={{
-                    width: 20,
-                    height: 20,
-                    background: p.domain.glow,
-                    opacity: 0.24,
-                    animationDelay: `${(p.order % 7) * 320}ms`,
-                  }}
-                />
-              </span>
-              <span className="sm-label-shadow mt-[7px] whitespace-nowrap text-[11.5px] font-medium tracking-[0.02em] text-slate-300 transition-colors duration-200 group-hover:text-white">
-                {p.page.label}
+                  className="sm-planet-body relative flex h-[12px] w-[12px] items-center justify-center rounded-full"
+                  style={
+                    { "--c": p.domain.color, "--glow": p.domain.glow } as CSSProperties
+                  }
+                >
+                  {/* 虚拟节点（尚无后端页面）用虚线环标注，避免误以为是正式页面 */}
+                  {p.page.virtual && (
+                    <span
+                      className="pointer-events-none absolute inset-[-6px] rounded-full border border-dashed"
+                      style={{ borderColor: `${p.domain.color}99` }}
+                    />
+                  )}
+                  <span
+                    className="sm-twinkle absolute rounded-full"
+                    style={{
+                      width: 20,
+                      height: 20,
+                      background: p.domain.glow,
+                      opacity: 0.24,
+                      animationDelay: `${(p.order % 7) * 320}ms`,
+                    }}
+                  />
+                </span>
+                <span className="sm-planet-label sm-label-shadow mt-[7px] whitespace-nowrap text-[11.5px] font-medium tracking-[0.02em] text-slate-300 transition-colors duration-200 group-hover:text-white">
+                  {p.page.label}
+                </span>
               </span>
             </button>
           );

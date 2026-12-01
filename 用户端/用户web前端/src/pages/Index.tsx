@@ -13,9 +13,9 @@ import TopBar from "../components/TopBar";
 // 星图懒加载（2026-11-24）：静态 import 会因 star-map.css 的副作用整包进正式构建，
 // 正式用户白下 15KB 且永远看不到。改动态 import 后成独立 chunk，只有测试版真的渲染时才请求。
 const StarMapShell = lazy(() => import("../star-map/StarMapShell"));
+import PagePeekOverlay from "../star-map/PagePeekOverlay";
+import BrandWatermark from "../components/BrandWatermark";
 import { USE_STAR_MAP } from "../lib/build-env";
-import logoLight from "../assets/logo-horizontal.png";
-import logoDark from "../assets/logo-dark-horizontal.png";
 // import FloatingActionButton from "../components/FloatingActionButton"; // 页面已隐藏，代码保留备用
 import WelcomePage from "../components/WelcomePage";
 import DataPrepOverlay from "../components/DataPrepOverlay";
@@ -207,6 +207,23 @@ const Index = () => {
 
   // 标记是否由内部 setActivePage 触发的 URL 变更，避免 useEffect 回退
   const skipUrlSyncRef = useRef(false);
+
+  /**
+   * 星图页面预览：点行星先在弹窗里挂载该页面的完整内容（复用 pages 里的组件），
+   * 不写 ?page=、不关星图；弹窗顶部「前往完整页面」才走传统路由。
+   * 只保存元信息，关闭即卸载，避免退化成多页同时挂载拉数据。
+   */
+  const [peekPage, setPeekPage] = useState<{
+    id: string;
+    label: string;
+    labelEn: string;
+    domainLabel?: string;
+  } | null>(null);
+
+  // 地址栏 ?page= 一旦变化（页面内跳转、浏览器前进后退），预览弹窗自动关闭
+  useEffect(() => {
+    setPeekPage(null);
+  }, [searchParams]);
 
   // 切换页面时同步到 URL（隐藏页面自动回落默认页）
   // push=true 时写入历史记录（星图 → 页面），让浏览器后退能回到星图；
@@ -637,24 +654,14 @@ const Index = () => {
         </div>
       )}
       {/* 全局水印：logo + 文本（放大旋转层铺满整页，溢出部分由容器裁剪，不拦截交互） */}
-      <div className="pointer-events-none absolute inset-0 z-[1] overflow-hidden" aria-hidden="true">
-        <div className="absolute inset-0 flex flex-wrap content-start items-start justify-center gap-x-12 gap-y-10 pt-12 -rotate-12 scale-[1.25] opacity-[0.05]">
-          {Array.from({ length: 120 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-2 select-none">
-              <img src={isDark ? logoDark : logoLight} alt="" className="h-6 w-auto opacity-80" draggable={false} />
-              <span className="text-lg font-semibold tracking-wider text-foreground whitespace-nowrap">
-                京策云图 DataNexus
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
+      <BrandWatermark isDark={isDark} />
     </>
   );
 
   // ── 星图外壳（仅测试版构建走到这里）──
   if (USE_STAR_MAP) {
     return (
+      <>
       <Suspense fallback={<div className="h-screen w-full" style={{ background: isDark ? "#05070f" : "#16233d" }} />}>
       <StarMapShell
         mapOpen={mapOpen}
@@ -672,6 +679,7 @@ const Index = () => {
         genAllNotice={genAllNotice}
         onGenerateAll={handleGenerateAll}
         onOpenPage={(id: string) => setActivePage(id, true)}
+        onPeekPage={setPeekPage}
         onGoMap={goMap}
       >
         <div key={dataEpoch} className="absolute inset-0" style={{ zoom: fontZoom }}>
@@ -679,6 +687,25 @@ const Index = () => {
         </div>
       </StarMapShell>
       </Suspense>
+
+      {/* 页面预览弹窗：复用 pages 里同一个页面组件，关闭即卸载 */}
+      {peekPage && pages[peekPage.id] && (
+        <PagePeekOverlay
+          label={peekPage.label}
+          labelEn={peekPage.labelEn}
+          domainLabel={peekPage.domainLabel}
+          isDark={isDark}
+          onClose={() => setPeekPage(null)}
+          onOpenFull={() => {
+            const id = peekPage.id;
+            setPeekPage(null);
+            setActivePage(id, true);
+          }}
+        >
+          {pages[peekPage.id]}
+        </PagePeekOverlay>
+      )}
+      </>
     );
   }
 

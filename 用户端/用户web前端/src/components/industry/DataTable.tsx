@@ -58,8 +58,54 @@ function renderCell(value: unknown, type: ColumnType, rowIndex: number) {
   }
 }
 
-export default function DataTable({ list }: DataTableProps) {
-  const { columns, rows, list_type, title, description } = list;
+/**
+ * 窄屏卡片视图：数据列表列数较多时，避免表格被压缩成单字换行或需要横向滚动。
+ * 首个数据列作为卡片标题，数值/状态列两列排布，长文本列整行展示。
+ */
+function MobileListCards({ rows, columns }: { rows: Record<string, unknown>[]; columns: IndustryDataList["columns"] }) {
+  const first = columns[0];
+  const rest = columns.slice(1);
+  const longCols = rest.filter((c) => c.type === "text");
+  const metricCols = rest.filter((c) => c.type !== "text");
+  return (
+    <div className="sm:hidden space-y-2.5">
+      {rows.map((row, i) => (
+        <div key={i} className="rounded-xl border border-border/60 bg-background/40 p-3 space-y-2">
+          <div className="flex items-start gap-2">
+            <span className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${i < 3 ? "bg-amber-500/20 text-amber-400" : "bg-muted text-muted-foreground"}`}>
+              {i + 1}
+            </span>
+            <span className="text-xs font-semibold leading-relaxed text-foreground break-words">
+              {first ? renderCell(row[first.key], first.type, i) : ""}
+            </span>
+          </div>
+          {metricCols.length > 0 && (
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+              {metricCols.map((col) => (
+                <div key={col.key} className="flex items-baseline justify-between gap-2">
+                  <span className="shrink-0 text-muted-foreground">{col.label}</span>
+                  <span className="text-right">{renderCell(row[col.key], col.type, i)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {longCols.map((col) => {
+            const raw = row[col.key];
+            const text = raw == null ? "" : String(raw).replace(/\\n/g, "\n").replace(/\\t/g, "\t");
+            if (!text) return null;
+            return (
+              <div key={col.key} className="text-[11px] leading-relaxed text-muted-foreground">
+                <span className="text-foreground/70">{col.label}：</span>{text}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function DataTable({ list }: DataTableProps) {  const { columns, rows, list_type, title, description } = list;
 
   if (!rows?.length) {
     return (
@@ -106,13 +152,16 @@ export default function DataTable({ list }: DataTableProps) {
   if (list_type === "rank") {
     // 组件已自带 # 序号列；跳过数据列中的排名列（type=rank），避免出现两列重复序号
     const visibleCols = columns.filter((col) => col.type !== "rank");
+    // 4 列及以上在窄屏改为卡片，2–3 列保持表格更紧凑
+    const cardMode = visibleCols.length >= 4;
     return (
       <DataHint>
         <div className="bg-card border border-border rounded-2xl p-5 shadow-card">
           <h4 className="text-sm font-semibold text-foreground mb-1">{title}</h4>
           {description && <p className="text-xs text-muted-foreground mb-3">{description}</p>}
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
+          {cardMode && <MobileListCards rows={rows} columns={visibleCols} />}
+          <div className={`${cardMode ? "hidden sm:block " : ""}overflow-x-auto`}>
+            <table className="w-full text-xs" style={{ minWidth: Math.min(900, Math.max(560, (visibleCols.length + 1) * 96)) }}>
               <thead>
                 <tr className="border-b border-border">
                   <th className="text-center font-semibold text-muted-foreground px-2 py-2 whitespace-nowrap w-10">#</th>
@@ -147,13 +196,15 @@ export default function DataTable({ list }: DataTableProps) {
   }
 
   // 标准表格样式（table）
+  const cardMode = columns.length >= 4;
   return (
     <DataHint>
       <div className="bg-card border border-border rounded-2xl p-5 shadow-card">
         <h4 className="text-sm font-semibold text-foreground mb-1">{title}</h4>
         {description && <p className="text-xs text-muted-foreground mb-3">{description}</p>}
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
+        {cardMode && <MobileListCards rows={rows} columns={columns} />}
+        <div className={`${cardMode ? "hidden sm:block " : ""}overflow-x-auto`}>
+          <table className="w-full text-xs" style={{ minWidth: Math.min(900, Math.max(560, columns.length * 96)) }}>
             <thead>
               <tr className="border-b border-border">
                 {columns.map((col) => (

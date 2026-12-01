@@ -66,8 +66,47 @@ function rankChangeClass(v: string): string {
 function RankProductTable({ rows }: { rows: IndustryRankProductRow[] }) {
   return (
     <DataHint>
-    <div className="overflow-x-auto -mx-2">
-      <table className="w-full text-xs">
+    {/* 窄屏：卡片列表，避免 9 列商品表被压缩成单字换行 / 横向溢出 */}
+    <div className="sm:hidden space-y-2.5">
+      {rows.map((p, i) => (
+        <div key={i} className="rounded-xl border border-border/60 bg-background/40 p-3 space-y-2">
+          <p className="text-xs font-semibold text-foreground leading-relaxed break-words">{p.name || "—"}</p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+            <span>品牌 <span className="text-foreground/80">{p.brand || "—"}</span></span>
+            <span>店铺 <span className="text-foreground/80">{p.shop || "—"}</span></span>
+          </div>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+            {[
+              { label: "成交金额", value: p.gmv, cls: "text-emerald-400" },
+              { label: "成交单量", value: p.orders, cls: "text-foreground" },
+              { label: "访客数", value: p.visitors, cls: "text-foreground" },
+              { label: "浏览量", value: p.views, cls: "text-foreground" },
+              { label: "搜索点击", value: p.search_clicks, cls: "text-foreground" },
+            ].map((m) => (
+              <div key={m.label} className="min-w-0">
+                <div className="text-[10.5px] leading-4 text-muted-foreground">{m.label}</div>
+                <div className={`font-mono tabular-nums leading-4 break-words ${m.cls}`}>{m.value || "—"}</div>
+              </div>
+            ))}
+          </div>
+          <p className={`text-[11px] ${rankChangeClass(p.rank_change)}`}>排名变化：{p.rank_change || "—"}</p>
+        </div>
+      ))}
+    </div>
+
+    <div className="hidden sm:block overflow-x-auto -mx-2">
+      <table className="w-full min-w-[860px] table-fixed text-xs">
+        <colgroup>
+          <col style={{ width: "31%" }} />
+          <col style={{ width: "8%" }} />
+          <col style={{ width: "13%" }} />
+          <col style={{ width: "11%" }} />
+          <col style={{ width: "8%" }} />
+          <col style={{ width: "7.5%" }} />
+          <col style={{ width: "7.5%" }} />
+          <col style={{ width: "7%" }} />
+          <col style={{ width: "7%" }} />
+        </colgroup>
         <thead>
           <tr className="border-b border-border">
             <th className="text-left font-semibold text-muted-foreground px-2 py-2 whitespace-nowrap sticky left-0 bg-card z-10">产品</th>
@@ -84,7 +123,7 @@ function RankProductTable({ rows }: { rows: IndustryRankProductRow[] }) {
         <tbody>
           {rows.map((p, i) => (
             <tr key={i} className="border-b border-border/50 hover:bg-muted/30 transition-colors align-top">
-              <td className="px-2 py-2.5 font-semibold text-foreground sticky left-0 bg-card z-10 min-w-[180px] max-w-[280px]">{p.name || "—"}</td>
+              <td className="px-2 py-2.5 font-semibold text-foreground sticky left-0 bg-card z-10 break-words">{p.name || "—"}</td>
               <td className="px-2 py-2.5 text-muted-foreground whitespace-nowrap">{p.brand || "—"}</td>
               <td className="px-2 py-2.5 text-muted-foreground">{p.shop || "—"}</td>
               <td className="px-2 py-2.5 text-right font-mono text-emerald-400 whitespace-nowrap">{p.gmv || "—"}</td>
@@ -105,8 +144,47 @@ function RankProductTable({ rows }: { rows: IndustryRankProductRow[] }) {
 function RankBrandTable({ rows }: { rows: IndustryRankBrandRow[] }) {
   return (
     <DataHint>
-    <div className="overflow-x-auto -mx-2">
-      <table className="w-full text-xs">
+    {/* 窄屏：卡片列表，避免 9 列品牌榜在 390px 下横向溢出 */}
+    <div className="sm:hidden space-y-2.5">
+      {rows.map((b, i) => (
+        <div key={i} className="rounded-xl border border-border/60 bg-background/40 p-3 space-y-2">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-foreground break-words">{b.brand || "—"}</span>
+            <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">排名 {b.rank || "—"}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+            {[
+              { label: "上榜商品数", value: b.product_count, cls: "text-foreground" },
+              { label: "成交金额", value: b.gmv, cls: "text-emerald-400" },
+              { label: "成交单量", value: b.orders, cls: "text-foreground" },
+              { label: "访客数", value: b.visitors, cls: "text-foreground" },
+              { label: "浏览量", value: b.views, cls: "text-foreground" },
+              { label: "搜索点击", value: b.search_clicks, cls: "text-foreground" },
+            ].map((m) => (
+              <div key={m.label} className="min-w-0">
+                <div className="text-[10.5px] leading-4 text-muted-foreground">{m.label}</div>
+                <div className={`font-mono tabular-nums leading-4 break-words ${m.cls}`}>{m.value || "—"}</div>
+              </div>
+            ))}
+          </div>
+          <p className={`text-[11px] ${rankChangeClass(b.rank_change)}`}>排名较上期：{b.rank_change || "—"}</p>
+        </div>
+      ))}
+    </div>
+
+    <div className="hidden sm:block overflow-x-auto -mx-2">
+      <table className="w-full min-w-[860px] table-fixed text-xs">
+        <colgroup>
+          <col style={{ width: "22%" }} />
+          <col style={{ width: "8%" }} />
+          <col style={{ width: "10%" }} />
+          <col style={{ width: "12%" }} />
+          <col style={{ width: "9%" }} />
+          <col style={{ width: "9%" }} />
+          <col style={{ width: "10%" }} />
+          <col style={{ width: "10%" }} />
+          <col style={{ width: "10%" }} />
+        </colgroup>
         <thead>
           <tr className="border-b border-border">
             <th className="text-left font-semibold text-muted-foreground px-2 py-2 whitespace-nowrap sticky left-0 bg-card z-10">品牌</th>
@@ -123,7 +201,7 @@ function RankBrandTable({ rows }: { rows: IndustryRankBrandRow[] }) {
         <tbody>
           {rows.map((b, i) => (
             <tr key={i} className="border-b border-border/50 hover:bg-muted/30 transition-colors align-top">
-              <td className="px-2 py-2.5 font-semibold text-foreground sticky left-0 bg-card z-10 min-w-[120px] whitespace-nowrap">{b.brand || "—"}</td>
+              <td className="px-2 py-2.5 font-semibold text-foreground sticky left-0 bg-card z-10 whitespace-nowrap">{b.brand || "—"}</td>
               <td className="px-2 py-2.5 text-center font-mono text-foreground whitespace-nowrap">{b.rank || "—"}</td>
               <td className="px-2 py-2.5 text-right font-mono text-foreground whitespace-nowrap">{b.product_count || "—"}</td>
               <td className="px-2 py-2.5 text-right font-mono text-emerald-400 whitespace-nowrap">{b.gmv || "—"}</td>
@@ -499,13 +577,85 @@ function cleanEscapes(v: string | undefined): string {
   return v.replace(/\\n/g, "\n").replace(/\\t/g, "\t");
 }
 
+// 「成本拆解」原始数据是一整串顿号分隔的文本（如“采购成本39%、物流配送8%…”），
+// 直接塞进单元格会按单字换行、把行高撑到十几行。这里拆成「名称 + 占比」结构展示。
+const COST_BREAKDOWN_COLORS = [
+  "bg-sky-500",
+  "bg-violet-500",
+  "bg-amber-500",
+  "bg-emerald-500",
+  "bg-rose-500",
+  "bg-cyan-500",
+  "bg-slate-400",
+];
+
+interface CostBreakdownItem {
+  label: string;
+  value: string;
+  percent: number | null;
+}
+
+function parseCostBreakdown(raw: string | undefined): CostBreakdownItem[] {
+  const text = cleanEscapes(raw).trim();
+  if (!text) return [];
+  return text
+    .split(/[、;；,，]/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const matched = part.match(/^(.*?)([0-9]+(?:\.[0-9]+)?\s*%)\s*$/);
+      if (!matched) return { label: part, value: "", percent: null };
+      const value = matched[2].replace(/\s+/g, "");
+      return { label: matched[1].trim(), value, percent: parseFloat(value) };
+    });
+}
+
+function CostBreakdownCell({ text }: { text?: string }) {
+  const items = parseCostBreakdown(text);
+  if (!items.length) return <span className="text-muted-foreground">-</span>;
+  const hasPercent = items.some((item) => item.percent !== null);
+  return (
+    <div className="min-w-0">
+      {hasPercent && (
+        <div className="mb-2 flex h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
+          {items.map((item, i) =>
+            item.percent === null ? null : (
+              <div
+                key={`${item.label}-${i}`}
+                className={`h-full ${COST_BREAKDOWN_COLORS[i % COST_BREAKDOWN_COLORS.length]}`}
+                style={{ width: `${Math.min(Math.max(item.percent, 0), 100)}%` }}
+              />
+            ),
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-x-3 gap-y-1">
+        {items.map((item, i) => (
+          <span
+            key={`${item.label}-${i}`}
+            className="inline-flex items-baseline gap-1 whitespace-nowrap text-[11px] text-muted-foreground"
+          >
+            <span
+              className={`h-1.5 w-1.5 shrink-0 self-center rounded-full ${COST_BREAKDOWN_COLORS[i % COST_BREAKDOWN_COLORS.length]}`}
+            />
+            <span>{item.label}</span>
+            {item.value && (
+              <span className="font-mono font-semibold tabular-nums text-foreground">{item.value}</span>
+            )}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // 趋势着色：升/涨→绿，降/跌→红，其余→灰
 function trendMeta(trend: string): { Icon: typeof TrendingUp; color: string } {
   const lower = trend.toLowerCase();
   const isUp = lower.includes("up") || trend.includes("升") || trend.includes("涨");
   const isDown = lower.includes("down") || trend.includes("降") || trend.includes("跌");
-  if (isUp) return { Icon: TrendingUp, color: "text-emerald-400" };
-  if (isDown) return { Icon: TrendingDown, color: "text-red-400" };
+  if (isUp) return { Icon: TrendingUp, color: "text-emerald-600 dark:text-emerald-400" };
+  if (isDown) return { Icon: TrendingDown, color: "text-red-600 dark:text-red-400" };
   return { Icon: Minus, color: "text-muted-foreground" };
 }
 
@@ -882,15 +1032,45 @@ function ChapterContent({
             <DataHint>
             <div className="bg-card border border-border rounded-2xl p-5 shadow-card">
               <h4 className="text-sm font-semibold text-foreground mb-3">品类利润分析表</h4>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
+              {/* 窄屏改用卡片列表，避免 5 列表格被挤成横向滚动条 */}
+              <div className="sm:hidden divide-y divide-border/60">
+                {data.financialAnalysisJson.category_profit.map((row, i) => {
+                  const { Icon: TrendIcon, color } = trendMeta(row.profit_trend ?? "");
+                  return (
+                    <div key={i} className="py-3 first:pt-0 last:pb-0 space-y-2">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-xs font-semibold text-foreground">{cleanEscapes(row.category)}</span>
+                        <span className="flex shrink-0 items-baseline gap-2 text-[11px] text-muted-foreground">
+                          <span>毛利 <b className="font-mono text-amber-600 dark:text-amber-400">{pct(row.gross_margin)}</b></span>
+                          <span>净利 <b className="font-mono text-amber-600 dark:text-amber-400">{pct(row.net_margin)}</b></span>
+                        </span>
+                      </div>
+                      <CostBreakdownCell text={row.cost_breakdown} />
+                      <div className={`flex items-start gap-1 text-[11px] leading-relaxed ${color}`}>
+                        <TrendIcon size={13} className="mt-[3px] shrink-0" />
+                        <span>{row.profit_trend || "-"}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full min-w-[620px] table-fixed text-xs">
+                  <colgroup>
+                    <col style={{ width: "15%" }} />
+                    <col style={{ width: "9%" }} />
+                    <col style={{ width: "9%" }} />
+                    <col style={{ width: "42%" }} />
+                    <col style={{ width: "25%" }} />
+                  </colgroup>
                   <thead>
                     <tr className="border-b border-border">
                       <th className="text-left font-semibold text-muted-foreground px-2 py-2 whitespace-nowrap">品类</th>
                       <th className="text-left font-semibold text-muted-foreground px-2 py-2 whitespace-nowrap">毛利率</th>
                       <th className="text-left font-semibold text-muted-foreground px-2 py-2 whitespace-nowrap">净利率</th>
-                      <th className="text-left font-semibold text-muted-foreground px-2 py-2 whitespace-nowrap">成本拆解</th>
-                      <th className="text-left font-semibold text-muted-foreground px-2 py-2 whitespace-nowrap">利润趋势</th>
+                      <th className="text-left font-semibold text-muted-foreground px-2 py-2">成本拆解</th>
+                      <th className="text-left font-semibold text-muted-foreground px-2 py-2">利润趋势</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -898,12 +1078,17 @@ function ChapterContent({
                       const { Icon: TrendIcon, color } = trendMeta(row.profit_trend ?? "");
                       return (
                         <tr key={i} className="border-b border-border/50 hover:bg-muted/30 transition-colors">
-                          <td className="px-2 py-2.5 text-foreground font-semibold whitespace-nowrap">{cleanEscapes(row.category)}</td>
-                          <td className="px-2 py-2.5 font-mono text-amber-400 whitespace-nowrap">{pct(row.gross_margin)}</td>
-                          <td className="px-2 py-2.5 font-mono text-amber-400 whitespace-nowrap">{pct(row.net_margin)}</td>
-                          <td className="px-2 py-2.5 text-muted-foreground">{cleanEscapes(row.cost_breakdown)}</td>
-                          <td className={`px-2 py-2.5 whitespace-nowrap ${color}`}>
-                            <span className="inline-flex items-center gap-1"><TrendIcon size={14} />{row.profit_trend || "-"}</span>
+                          <td className="px-2 py-2.5 align-top text-foreground font-semibold whitespace-nowrap">{cleanEscapes(row.category)}</td>
+                          <td className="px-2 py-2.5 align-top font-mono text-amber-600 dark:text-amber-400 whitespace-nowrap">{pct(row.gross_margin)}</td>
+                          <td className="px-2 py-2.5 align-top font-mono text-amber-600 dark:text-amber-400 whitespace-nowrap">{pct(row.net_margin)}</td>
+                          <td className="px-2 py-2.5 align-top">
+                            <CostBreakdownCell text={row.cost_breakdown} />
+                          </td>
+                          <td className={`px-2 py-2.5 align-top leading-relaxed ${color}`}>
+                            <span className="flex items-start gap-1">
+                              <TrendIcon size={14} className="mt-[3px] shrink-0" />
+                              <span>{row.profit_trend || "-"}</span>
+                            </span>
                           </td>
                         </tr>
                       );
@@ -920,8 +1105,41 @@ function ChapterContent({
             <DataHint>
             <div className="bg-card border border-border rounded-2xl p-5 shadow-card">
               <h4 className="text-sm font-semibold text-foreground mb-3">成本结构拆解表</h4>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
+              {/* 窄屏：卡片列表，避免「成本项」被趋势列挤压成单字换行 */}
+              <div className="sm:hidden divide-y divide-border/60">
+                {data.financialAnalysisJson.cost_structure.map((row, i) => {
+                  const shareNum = parseFloat(row.share) || 0;
+                  const { Icon: TrendIcon, color } = trendMeta(row.trend ?? "");
+                  return (
+                    <div key={i} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-xs font-semibold text-foreground">{cleanEscapes(row.cost_item)}</span>
+                        <span className="font-mono text-xs text-amber-400">{pct(row.share)}</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-amber-500/80 to-orange-500/80"
+                          style={{ width: `${Math.min(Math.max(shareNum, 0), 100)}%` }}
+                        />
+                      </div>
+                      <div className={`flex items-start gap-1 text-[11px] leading-relaxed ${color}`}>
+                        <TrendIcon size={13} className="mt-[3px] shrink-0" />
+                        <span>{row.trend || "-"}</span>
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">{cleanEscapes(row.optimization)}</p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full min-w-[660px] table-fixed text-xs">
+                  <colgroup>
+                    <col style={{ width: "20%" }} />
+                    <col style={{ width: "26%" }} />
+                    <col style={{ width: "26%" }} />
+                    <col style={{ width: "28%" }} />
+                  </colgroup>
                   <thead>
                     <tr className="border-b border-border">
                       <th className="text-left font-semibold text-muted-foreground px-2 py-2 whitespace-nowrap">成本项</th>
@@ -948,8 +1166,8 @@ function ChapterContent({
                               </div>
                             </div>
                           </td>
-                          <td className={`px-2 py-2.5 whitespace-nowrap ${color}`}>
-                            <span className="inline-flex items-center gap-1"><TrendIcon size={14} />{row.trend || "-"}</span>
+                          <td className={`px-2 py-2.5 ${color}`}>
+                            <span className="inline-flex items-start gap-1"><TrendIcon size={14} className="mt-[3px] shrink-0" />{row.trend || "-"}</span>
                           </td>
                           <td className="px-2 py-2.5 text-muted-foreground">{cleanEscapes(row.optimization)}</td>
                         </tr>

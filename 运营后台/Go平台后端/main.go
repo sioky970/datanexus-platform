@@ -50,8 +50,8 @@ const (
 
 // appVersion 当前后端版本号，每次发布时更新
 // 格式：V<大版本>-YYYYMMDD-XNNN（X=F 前端 / B 后端 / A 全栈，NNN=当日序号）
-// 本次为后端发布（小程序 AI 助手：done 事件下发追问，模型漏输出时后端补全保证 3 条）
-const appVersion = "V1-20261120-B010"
+// 本次为后端发布（内容生成流水线 + 数据指纹短路 + 行业批次并发 7，同步至正式环境）
+const appVersion = "V1-20261201-B001"
 
 // cstZone 北京时区（UTC+8）。业务统一约定：
 //  1. merchant_users.expires_at / merchant_plans.expired_at 的 DATETIME 字面量一律为北京时间

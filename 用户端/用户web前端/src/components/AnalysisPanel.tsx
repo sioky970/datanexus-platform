@@ -444,9 +444,14 @@ export const SectionCard = ({ section }: { section: ReportSection }) => {
   const isFailed = section.status === "failed";
 
   return (
-    <div className={`rounded-2xl border overflow-hidden ${
-      isFailed ? "border-red-500/30 bg-red-500/5" : "border-border bg-card"
-    }`}>
+    // data-ai-section：星图「章节 AI 问答」把这张卡片识别为可独立选中的二级章节容器
+    // （卡片标题是样式化 <p> 而非 h2/h3，靠标题切分识别不到）
+    <div
+      data-ai-section=""
+      className={`rounded-2xl border overflow-hidden ${
+        isFailed ? "border-red-500/30 bg-red-500/5" : "border-border bg-card"
+      }`}
+    >
       <div
         className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-muted/20 transition-colors"
         onClick={() => setExpanded(v => !v)}

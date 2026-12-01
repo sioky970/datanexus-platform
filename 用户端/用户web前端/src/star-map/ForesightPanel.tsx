@@ -18,6 +18,10 @@ import {
   useRef,
   useState,
 } from "react";
+import OverlayShell from "./OverlayShell";
+import SectionQALayer from "./SectionQALayer";
+import { renderMarkdown } from "../components/AnalysisPanel";
+import { fetchAllLatestReports, resolveReportShopId } from "../lib/report-api";
 import {
   ArrowDownRight,
   ArrowRight,
@@ -87,11 +91,64 @@ const LEVEL_COLOR: Record<"旺" | "平" | "淡", string> = {
   淡: "#38bdf8",
 };
 
+/** 生成时间显示成「生成于 12-01 03:43」；ISO 缺失或非法时退回文案，不显示 Invalid Date */
+function formatAIGeneratedAt(iso?: string): string {
+  if (!iso) return "今日生成";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "今日生成";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `生成于 ${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const AI_SECTION_CODES = [
+  "foresight-calendar",
+  "foresight-window",
+  "foresight-action",
+] as const;
+
 export default function ForesightPanel({
   initialSection = 0,
   onClose,
 }: ForesightPanelProps) {
   const forecast = useMemo(() => buildForecast(), []);
+
+  // 2026-12-01：接内容生成流水线。三段内容已由后端按「页面级一次生成」
+  // 落进 analysis_report_cache（entry 就是这三颗行星的 id），这里直接读最新一版。
+  // 读不到（未生成/无权限/网络失败）就退回原来的日历规则推演，
+  // 保证面板永远有内容，不会出现空白页。
+  const [aiSections, setAiSections] = useState<
+    Record<string, { markdown: string; generatedAt?: string }>
+  >({});
+  const [aiChecked, setAiChecked] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const shopId = await resolveReportShopId();
+        if (!shopId) return;
+        const all = await fetchAllLatestReports(shopId);
+        const next: Record<string, { markdown: string; generatedAt?: string }> = {};
+        for (const code of AI_SECTION_CODES) {
+          const item = all?.[code];
+          const md = (item?.reportMarkdown ?? "").trim();
+          if (item?.found !== false && md) {
+            next[code] = { markdown: md, generatedAt: item?.generatedAt };
+          }
+        }
+        if (alive && Object.keys(next).length > 0) setAiSections(next);
+      } catch {
+        /* 静默回落 */
+      } finally {
+        if (alive) setAiChecked(true);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const hasAI = Object.keys(aiSections).length > 0;
   const initial = Math.min(
     Math.max(initialSection, 0),
     SECTIONS.length - 1,
@@ -206,31 +263,9 @@ export default function ForesightPanel({
     return () => observer.disconnect();
   }, []);
 
+  // 浮层外壳（portal / fixed / 顶栏避让 / ESC / 焦点）统一由 OverlayShell 负责
   return (
-    <div
-      className="absolute inset-x-0 bottom-0 top-14 z-[100] flex items-stretch justify-center px-3 pb-3 pt-2 sm:px-4 sm:pb-4 sm:pt-3"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="sm-foresight-title"
-    >
-      {/* 遮罩：点击关闭（避开顶栏，顶栏仍可用） */}
-      <div
-        className="absolute inset-0"
-        style={{ background: "rgba(3,6,14,0.66)", backdropFilter: "blur(8px)" }}
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      <div
-        className="sm-foresight relative flex h-full w-full max-w-[1120px] flex-col overflow-hidden rounded-2xl border"
-        style={{
-          borderColor: ACCENT_LINE,
-          background:
-            "linear-gradient(158deg, #101a2e 0%, #0b1322 46%, #080e19 100%)",
-          boxShadow:
-            "0 30px 90px rgba(0,0,0,0.62), 0 0 0 1px rgba(255,255,255,0.03) inset",
-        }}
-      >
+    <OverlayShell onClose={onClose} labelledBy="sm-foresight-title" tone="dark">
         {/* 顶部光晕 */}
         <div
           className="pointer-events-none absolute inset-x-0 top-0 h-40"
@@ -256,14 +291,25 @@ export default function ForesightPanel({
                 >
                   谋势 · 未来经营预判
                 </h2>
-                <span className="rounded-full border border-white/12 px-2 py-[1px] text-[9.5px] text-slate-400">
-                  模拟数据
+                <span
+                  className="rounded-full border px-2 py-[1px] text-[9.5px]"
+                  style={
+                    hasAI
+                      ? {
+                          borderColor: "rgba(52,211,153,0.45)",
+                          background: "rgba(52,211,153,0.12)",
+                          color: "#6ee7b7",
+                        }
+                      : { borderColor: "rgba(255,255,255,0.12)", color: "#94a3b8" }
+                  }
+                >
+                  {hasAI ? "AI 推演" : aiChecked ? "规则推演" : "读取中"}
                 </span>
               </div>
               <p className="mt-1.5 text-[11.5px] leading-relaxed text-slate-400">
-                基准 {forecast.generatedAt} · 覆盖未来 {forecast.horizonDays} 天 ·
-                近期 {forecast.nodes.length} 个节点 · {forecast.actions.length}{" "}
-                条行动建议
+                {hasAI
+                  ? `基于本店采集数据生成 · ${formatAIGeneratedAt(aiSections["foresight-calendar"]?.generatedAt)} · 覆盖未来 ${forecast.horizonDays} 天`
+                  : `基准 ${forecast.generatedAt} · 覆盖未来 ${forecast.horizonDays} 天 · 近期 ${forecast.nodes.length} 个节点 · ${forecast.actions.length} 条行动建议`}
               </p>
               <p className="mt-0.5 text-[10px] text-slate-500">
                 三部分连续阅读，滚动时目录自动定位
@@ -396,7 +442,9 @@ export default function ForesightPanel({
                       />
                     </div>
                     <p className="mt-3 text-[10px] leading-relaxed text-slate-500">
-                      节点由日历规则生成，不写死日期；接入真实数据后替换为模型输出。
+                      {hasAI
+                        ? "由内容生成流水线基于本店采集数据生成。"
+                        : "节点由日历规则生成，不写死日期；接入真实数据后替换为模型输出。"}
                     </p>
                   </div>
                 </div>
@@ -415,10 +463,16 @@ export default function ForesightPanel({
                     sectionRefs.current[0] = el;
                   }}
                 >
-                  <CalendarSection
-                    nodes={forecast.nodes}
-                    seasons={forecast.seasons}
-                  />
+                  {aiSections["foresight-calendar"] ? (
+                    <div className="sm-foresight-ai">
+                      {renderMarkdown(aiSections["foresight-calendar"].markdown)}
+                    </div>
+                  ) : (
+                    <CalendarSection
+                      nodes={forecast.nodes}
+                      seasons={forecast.seasons}
+                    />
+                  )}
                 </Section>
 
                 <Section
@@ -432,10 +486,16 @@ export default function ForesightPanel({
                     sectionRefs.current[1] = el;
                   }}
                 >
-                  <WindowSection
-                    windows={forecast.windows}
-                    nodes={forecast.nodes}
-                  />
+                  {aiSections["foresight-window"] ? (
+                    <div className="sm-foresight-ai">
+                      {renderMarkdown(aiSections["foresight-window"].markdown)}
+                    </div>
+                  ) : (
+                    <WindowSection
+                      windows={forecast.windows}
+                      nodes={forecast.nodes}
+                    />
+                  )}
                 </Section>
 
                 <Section
@@ -449,7 +509,13 @@ export default function ForesightPanel({
                     sectionRefs.current[2] = el;
                   }}
                 >
-                  <ActionSection actions={forecast.actions} />
+                  {aiSections["foresight-action"] ? (
+                    <div className="sm-foresight-ai">
+                      {renderMarkdown(aiSections["foresight-action"].markdown)}
+                    </div>
+                  ) : (
+                    <ActionSection actions={forecast.actions} />
+                  )}
                 </Section>
 
                 <div className="mt-10 flex items-center gap-3 border-t border-white/8 pt-5">
@@ -468,11 +534,16 @@ export default function ForesightPanel({
         <div className="relative flex shrink-0 items-center gap-1.5 border-t border-white/8 px-4 py-2.5 sm:px-6">
           <Info size={11} className="shrink-0 text-slate-500" />
           <p className="text-[10.5px] leading-relaxed text-slate-500">
-            以上为基于日历规则与行业淡旺季的推演，仅供筹谋参考，不构成定价决策依据。接入真实数据后即替换为模型输出。
+            {hasAI
+              ? "以上推演由模型基于本店采集数据生成，仅供筹谋参考，不构成定价决策依据。"
+              : "以上为基于日历规则与行业淡旺季的推演，仅供筹谋参考，不构成定价决策依据。接入真实数据后即替换为模型输出。"}
           </p>
         </div>
-      </div>
-    </div>
+
+        {/* 章节选中 + AI 问答层（2026-11-26）：三个 <section> 章节可选中并与 AI 问答；
+            tone=dark 与面板深色配色一致 */}
+        <SectionQALayer targetRef={scrollRef} pageTitle="谋势 · 未来经营预判" tone="dark" />
+    </OverlayShell>
   );
 }
 

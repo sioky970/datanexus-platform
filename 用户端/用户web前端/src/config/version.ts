@@ -9,10 +9,10 @@
  */
 
 /** 当前前端版本号 */
-export const APP_VERSION = "V1-20261113-A001";
+export const APP_VERSION = "V1-20261201-F001";
 
 /** 后端版本号（由 /api/health 接口返回，此处为本地缓存值，实际以后端返回为准） */
-export const BACKEND_VERSION = "V1-20261113-A001";
+export const BACKEND_VERSION = "V1-20261201-B001";
 
 /** 更新日志条目类型 */
 export interface ReleaseNoteItem {
@@ -36,10 +36,76 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "V1-20261201-F001",
+    date: "2026-12-01",
+    kind: "frontend",
+    tag: "latest",
+    items: [
+      { type: "feat", text: "星图导航正式全量：原测试版（/test）的星图外壳、今日动线、页面预览弹窗、谋势面板与章节 AI 问答全部转正，正式用户登录后即为星图入口；侧边栏骨架保留可一键回退" },
+      { type: "feat", text: "行情分析板块升级：行业数据新增「毛净利率 / 成本拆解 / 利润趋势」列与移动端卡片式布局，市场指数、关键词分析同步适配窄屏，长文本与品牌名不再溢出" },
+      { type: "feat", text: "内容生成流水线上线：按 15 个经营页面逐页生成正文与图表，支持数据指纹短路（数据未变则沿用上次内容，0 token）与单页重新生成" },
+      { type: "perf", text: "行业数据批次并发提升至 7 批一波跑完，单轮生成从 142 秒降到 90 秒；页面正文与执行方案提示词同步精简，单轮 token 下降约 49%" },
+    ],
+  },
+  {
+    version: "V1-20261126-F006",
+    date: "2026-11-26",
+    kind: "frontend",
+    tag: null,
+    items: [
+      { type: "fix", text: "修复章节 AI 问答无法选中二级章节容器：报告卡片标题是样式化 p 而非 h2/h3，现由 AnalysisPanel 卡片标注 data-ai-section 作为显式二级单元；选择框改为逐块内联描边，不再受并集定位与 fixed 元素干扰，滚动自动跟随" },
+    ],
+  },
+  {
+    version: "V1-20261126-F005",
+    date: "2026-11-26",
+    kind: "frontend",
+    tag: null,
+    items: [
+      { type: "fix", text: "修复二级章节悬停无选中框：范围结束边界的 compareDocumentPosition 位判断写反，选择框被画到下一个小节之后的区域（常在视口外），现已正确圈中当前小节" },
+    ],
+  },
+  {
+    version: "V1-20261126-F004",
+    date: "2026-11-26",
+    kind: "frontend",
+    tag: null,
+    items: [
+      { type: "feat", text: "章节 AI 问答支持二级章节颗粒度：章节内按标题切分（章节开头至第二个标题为「概览」范围），悬停与选中只圈中对应小节，AI 上下文也仅携带该小节数据，不再整章选中" },
+    ],
+  },
+  {
+    version: "V1-20261126-F003",
+    date: "2026-11-26",
+    kind: "frontend",
+    tag: null,
+    items: [
+      { type: "perf", text: "星图章节问答交互简化：点「问 AI」角标后右下对话窗口直接弹出，不再经过底部浮动条的二次确认；关闭对话窗后浮动条仍可用于重新打开或取消选中" },
+    ],
+  },
+  {
+    version: "V1-20261126-F002",
+    date: "2026-11-26",
+    kind: "frontend",
+    tag: null,
+    items: [
+      { type: "fix", text: "星图章节 AI 对话窗口的回复按 Markdown 渲染（加粗、列表、标题、引用、表格、代码块），不再出现 ** 等原始标记" },
+    ],
+  },
+  {
+    version: "V1-20261126-F001",
+    date: "2026-11-26",
+    kind: "frontend",
+    tag: null,
+    items: [
+      { type: "feat", text: "星图测试版新增章节 AI 问答：页面预览弹窗、完整页面与谋势面板内悬停章节出现「问 AI」角标，选中后浮动条唤起对话窗口，AI 基于该章节当前展示的数据进行多轮问答（走平台 AI 中转 /api/ai/execute）" },
+    ],
+  },
+  {
     version: "V1-20261113-A001",
     date: "2026-11-13",
     kind: "frontend",
-    tag: "latest",
+    tag: null,
     items: [
       { type: "fix", text: "修复渠道分析、关键词分析、行业数据三处「生成时间」少 8 小时：接口返回的是 UTC 时间戳，此前按字面量直出，现统一按北京时间换算显示（主报告页与历史报告时间不变，历史数据同样立即生效）" },
       { type: "fix", text: "报告历史「最近生成时间」的先后判断统一按绝对时刻解析，避免 UTC 时间戳与北京字面量混用导致取错最新一条" },

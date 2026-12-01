@@ -69,8 +69,7 @@ export function withApiPrefix(path: string): string {
 /**
  * 星图外壳开关（2026-11-24）
  *
- * 只在测试版构建启用新的「星图导航」外壳，正式版继续走侧边栏管理台骨架。
- * 目的：老板在 /test/app 审核新 UI，正式用户零感知。
- * 验收通过后把这里改成常量 true（并同步清理 Sidebar 分支）即可全量。
+ * 2026-12-01 起星图外壳全量：正式版与测试版都走星图导航，侧边栏骨架仅作回退保留。
+ * 回退方式：把下面改成 `IS_TEST` 重新构建即可恢复正式版侧边栏。
  */
-export const USE_STAR_MAP: boolean = IS_TEST;
+export const USE_STAR_MAP: boolean = true;

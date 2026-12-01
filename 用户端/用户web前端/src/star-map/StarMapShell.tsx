@@ -11,21 +11,14 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  CheckCircle2,
-  Command,
-  LayoutGrid,
-  Loader2,
-  Moon,
-  Search,
-  Sparkles,
-  Sun,
-} from "lucide-react";
+import { Command, LayoutGrid, Moon, Search, Sun } from "lucide-react";
 import logoLight from "../assets/logo-horizontal.png";
 import logoDark from "../assets/logo-dark-horizontal.png";
 import PlanBadge from "../components/PlanBadge";
 import { useTheme } from "@/hooks/useTheme";
 import StarMapHome from "./StarMapHome";
+import SectionQALayer from "./SectionQALayer";
+import ContentPipelinePanel from "./ContentPipelinePanel";
 import { PAGE_INDEX, STAR_DOMAINS, TOOL_PAGES } from "./page-tree";
 import "./star-map.css";
 
@@ -47,6 +40,8 @@ interface StarMapShellProps {
   genAllNotice: string;
   onGenerateAll: () => void;
   onOpenPage: (id: string) => void;
+  /** 星图内页面预览（弹窗），不跳路由 */
+  onPeekPage: (page: { id: string; label: string; labelEn: string; domainLabel?: string }) => void;
   onGoMap: () => void;
   children: ReactNode;
 }
@@ -62,11 +57,9 @@ export default function StarMapShell({
   planExpired,
   planExpiredAt,
   visibleIds,
-  genAllState,
-  genAllProgress,
   genAllNotice,
-  onGenerateAll,
   onOpenPage,
+  onPeekPage,
   onGoMap,
   children,
 }: StarMapShellProps) {
@@ -103,7 +96,6 @@ export default function StarMapShell({
   }, []);
 
   const domainOfPage = PAGE_INDEX[activePage];
-  const genDisabled = genAllState !== "idle";
 
   return (
     <div
@@ -176,38 +168,9 @@ export default function StarMapShell({
           </kbd>
         </button>
 
-        {/* 一键生成全部（只在页面态显示） */}
-        {!mapOpen && (
-          <button
-            onClick={onGenerateAll}
-            disabled={genDisabled}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11.5px] font-medium transition-all ${
-              genAllState === "done"
-                ? dark
-                  ? "bg-emerald-500/12 text-emerald-400"
-                  : "bg-emerald-50 text-emerald-600"
-                : dark
-                  ? "bg-indigo-500/15 text-indigo-300 hover:bg-indigo-500/25"
-                  : "bg-indigo-50 text-indigo-600 hover:bg-indigo-100"
-            } ${genDisabled ? "cursor-default opacity-80" : ""}`}
-            title="每日一次，生成全部方案分析"
-          >
-            {genAllState === "running" ? (
-              <>
-                <Loader2 size={12.5} className="animate-spin" />
-                {genAllProgress.total > 0 ? `${genAllProgress.done}/${genAllProgress.total}` : "生成中"}
-              </>
-            ) : genAllState === "done" ? (
-              <>
-                <CheckCircle2 size={12.5} /> 今日已生成
-              </>
-            ) : (
-              <>
-                <Sparkles size={12.5} /> 一键生成
-              </>
-            )}
-          </button>
-        )}
+        {/* 生成入口已移除（2026-12-01）：全量内容只由「采集数据入库」自动触发，
+            手动触发会造成同一份数据重复计费。进度统一在右下角的
+            ContentPipelinePanel 里展示，顶栏不再放按钮。 */}
 
         {/* 主题 */}
         <button
@@ -235,15 +198,29 @@ export default function StarMapShell({
           }}
         >
           {children}
+          {/* 章节选中 + AI 问答层（2026-11-26）：扫描页面区内的 <section> 章节；
+              key 随页面切换，切页自动清空选中与对话。星图打开时页面被覆盖，停用。 */}
+          <SectionQALayer
+            key={activePage}
+            targetRef={pageWrapRef}
+            pageTitle={pageTitle}
+            enabled={!mapOpen}
+          />
         </div>
       </div>
 
       {/* ── 星图覆盖层 ── */}
       {mapOpen && (
         <div className="absolute inset-0 z-30">
-          <StarMapHome isDark={isDark} visibleIds={visibleIds} onOpenPage={onOpenPage} />
+          <StarMapHome isDark={isDark} visibleIds={visibleIds} onOpenPage={onOpenPage} onPeekPage={onPeekPage} />
         </div>
       )}
+
+      {/* ── 内容生成进度（2026-12-01）──
+          采集入库后后端自动跑全量生成，这里只做「看得见的进度」：
+          运行中是环形进度胶囊，点开看星域/页面/章节三层明细，
+          完成后自动收成一颗绿点。样式随外壳深浅色（星图态强制深色）。 */}
+      <ContentPipelinePanel isDark={dark} onOpenPage={onOpenPage} />
 
       {/* 生成结果提示 */}
       {genAllNotice && (

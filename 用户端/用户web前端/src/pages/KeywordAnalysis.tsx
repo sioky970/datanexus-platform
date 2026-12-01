@@ -299,6 +299,27 @@ const KeywordAnalysis = ({ isDark = false }: Props) => {
   const kwDate = data?.date || ""
   const industryLabel = [data?.industryName, data?.subIndustry].filter(Boolean).join(" · ")
 
+  // 机会点单元格：桌面表格与窄屏卡片共用，避免两处渲染逻辑不一致
+  const renderInsight = (rank: number) => {
+    const ins = insightByRank.get(rank)
+    if (insightsQuery.isLoading) {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+          <Loader2 className="size-3 animate-spin" />分析中…
+        </span>
+      )
+    }
+    if (!ins) return <span className="text-xs text-muted-foreground/60">—</span>
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <Badge variant="outline" className={cn("shrink-0 border px-1.5 py-0 text-[11.5px] leading-4", KW_TAG_STYLES[ins.tag] ?? KW_TAG_STYLES["持续观察"])}>
+          {ins.tag}
+        </Badge>
+        <span className="text-xs leading-5 text-foreground/80 break-words">{ins.insight}</span>
+      </div>
+    )
+  }
+
   // 章节：无采集数据时只保留「概览（空态）」与「AI 报告」两章，避免目录指向空章节
   const hasRows = rows.length > 0
   const sections: ReadonlyArray<{ key: string; label: string; labelEn: string }> = hasRows
@@ -571,8 +592,49 @@ const KeywordAnalysis = ({ isDark = false }: Props) => {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="max-h-[520px] overflow-y-auto">
-                  <Table>
+                {/* 窄屏：卡片列表，避免 9 列表格在 390px 下横向溢出、右侧机会点被裁掉 */}
+                <div className="lg:hidden max-h-[520px] overflow-y-auto divide-y divide-border/60">
+                  {rows.map((kw, i) => (
+                    <div key={`m-${kw.rank}-${kw.word}-${i}`} className="space-y-2 py-3 first:pt-0 last:pb-0">
+                      <div className="flex items-center gap-2">
+                        <Badge variant={kw.rank <= 3 ? "default" : "secondary"} className="size-6 shrink-0 justify-center p-0 text-[11.5px]">
+                          {kw.rank}
+                        </Badge>
+                        <span className="text-xs font-semibold text-foreground break-words">{kw.word}</span>
+                        <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{kw.tier}</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11.5px]">
+                        {[
+                          { label: "搜索人数", value: kw.searchUsers, cls: "text-amber-400" },
+                          { label: "点击人数", value: kw.clickUsers, cls: "text-foreground" },
+                          { label: "点击率", value: kw.clickRate, cls: "text-emerald-400" },
+                          { label: "成交金额", value: kw.gmvAmount, cls: "text-rose-400" },
+                          { label: "搜索推广参考价", value: kw.fastCarPrice, cls: "text-muted-foreground" },
+                        ].map((m) => (
+                          <div key={m.label} className="flex items-baseline justify-between gap-2">
+                            <span className="shrink-0 text-muted-foreground">{m.label}</span>
+                            <span className={cn("font-mono tabular-nums", m.cls)}>{m.value || "—"}</span>
+                          </div>
+                        ))}
+                      </div>
+                      {renderInsight(kw.rank)}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="hidden lg:block max-h-[520px] overflow-y-auto">
+                  <Table className="table-fixed min-w-[960px] text-xs">
+                    <colgroup>
+                      <col style={{ width: "5%" }} />
+                      <col style={{ width: "12%" }} />
+                      <col style={{ width: "8%" }} />
+                      <col style={{ width: "9.5%" }} />
+                      <col style={{ width: "9.5%" }} />
+                      <col style={{ width: "8%" }} />
+                      <col style={{ width: "9.5%" }} />
+                      <col style={{ width: "9.5%" }} />
+                      <col style={{ width: "29%" }} />
+                    </colgroup>
                     <TableHeader>
                       <TableRow className="sticky top-0 z-10 bg-background">
                         <TableHead className="text-center">排名</TableHead>
@@ -599,7 +661,7 @@ const KeywordAnalysis = ({ isDark = false }: Props) => {
                               {kw.rank}
                             </Badge>
                           </TableCell>
-                          <TableCell className="font-medium">{kw.word}</TableCell>
+                          <TableCell className="font-medium whitespace-normal break-words">{kw.word}</TableCell>
                           <TableCell className="text-center">
                             <span className="text-[11.5px] text-muted-foreground">{kw.tier}</span>
                           </TableCell>
@@ -608,26 +670,8 @@ const KeywordAnalysis = ({ isDark = false }: Props) => {
                           <TableCell className="text-right tabular-nums text-emerald-400">{kw.clickRate || "—"}</TableCell>
                           <TableCell className="text-right tabular-nums text-rose-400">{kw.gmvAmount || "—"}</TableCell>
                           <TableCell className="text-right tabular-nums text-muted-foreground">{kw.fastCarPrice || "—"}</TableCell>
-                          <TableCell className="min-w-[210px]">
-                            {(() => {
-                              const ins = insightByRank.get(kw.rank)
-                              if (insightsQuery.isLoading) {
-                                return (
-                                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                                    <Loader2 className="size-3 animate-spin" />分析中…
-                                  </span>
-                                )
-                              }
-                              if (!ins) return <span className="text-xs text-muted-foreground/60">—</span>
-                              return (
-                                <div className="flex items-start gap-1.5">
-                                  <Badge variant="outline" className={cn("shrink-0 border px-1.5 py-0 text-[11.5px] leading-4", KW_TAG_STYLES[ins.tag] ?? KW_TAG_STYLES["持续观察"])}>
-                                    {ins.tag}
-                                  </Badge>
-                                  <span className="text-xs leading-5 text-foreground/80">{ins.insight}</span>
-                                </div>
-                              )
-                            })()}
+                          <TableCell className="align-top whitespace-normal">
+                            {renderInsight(kw.rank)}
                           </TableCell>
                         </TableRow>
                       ))}

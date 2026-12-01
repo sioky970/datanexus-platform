@@ -186,8 +186,8 @@ const ReportHistory = ({ isDark = true, onNavigate }: Props) => {
   if (generatedCount === 0 && !error) {
     return (
       <div className="flex flex-col items-center justify-center h-full px-6">
-        <div className="w-20 h-20 rounded-2xl bg-slate-800 flex items-center justify-center mb-6">
-          <BrainCircuit size={36} className="text-slate-500" />
+        <div className="w-20 h-20 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mb-6">
+          <BrainCircuit size={36} className="text-slate-400 dark:text-slate-500" />
         </div>
         <h2 className={`text-xl font-bold mb-2 ${isDark ? "text-white" : "text-slate-900"}`}>暂无分析报告</h2>
         <p className={`text-sm text-center max-w-md mb-6 ${isDark ? "text-slate-400" : "text-slate-500"}`}>
