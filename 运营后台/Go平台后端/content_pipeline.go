@@ -148,6 +148,7 @@ func ensureContentPipelineSchema(db *sql.DB) error {
 			done_sections INT NOT NULL DEFAULT 0,
 			include_industry TINYINT(1) NOT NULL DEFAULT 1,
 			include_plan TINYINT(1) NOT NULL DEFAULT 1,
+			fingerprint_json TEXT NULL COMMENT '本轮采集数据指纹（域 → 指纹），用于判断下次是否可复用',
 			message VARCHAR(500) NOT NULL DEFAULT '',
 			created_at DATETIME NOT NULL,
 			started_at DATETIME NULL,
@@ -194,6 +195,11 @@ func ensureContentPipelineSchema(db *sql.DB) error {
 			return err
 		}
 	}
+	// 存量库补列：指纹列是 2026-12-01 新增，CREATE TABLE IF NOT EXISTS 不会给老表加字段
+	if err := addColumnIfMissing(db, "content_pipeline_jobs", "fingerprint_json",
+		"ALTER TABLE content_pipeline_jobs ADD COLUMN fingerprint_json TEXT NULL COMMENT '本轮采集数据指纹（域 → 指纹），用于判断下次是否可复用' AFTER include_plan"); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -211,7 +217,11 @@ func newContentPipelineID(prefix string) string {
 
 // createContentPipelineJob 展开蓝图落库并立即启动执行，返回作业快照。
 // 同一店铺已有运行中的作业时直接返回那一个（不新建、不重复计费）。
-func (a *app) createContentPipelineJob(user *merchantUser, shopID, trigger string, includeIndustry, includePlan bool) (*contentPipelineJob, error) {
+//
+// force=false 时按数据指纹跳过「依赖域未变化」的页面：这些任务一开始就落成
+// skipped 并带上完成计数，页面继续展示上次落库的内容，不再调用 AI。
+// force=true（用户明确要求重新生成）时全量重跑。
+func (a *app) createContentPipelineJob(user *merchantUser, shopID, trigger string, includeIndustry, includePlan, force bool) (*contentPipelineJob, error) {
 	if user == nil {
 		return nil, errors.New("用户不能为空")
 	}
@@ -221,6 +231,22 @@ func (a *app) createContentPipelineJob(user *merchantUser, shopID, trigger strin
 	}
 	if running, err := a.findRunningContentPipelineJob(shopID); err == nil && running != nil {
 		return running, nil
+	}
+
+	// 数据指纹：算不出来就退化成全量重跑，绝不因为指纹异常给用户看旧内容
+	fingerprints, fpErr := a.computeContentFingerprints(shopID)
+	if fpErr != nil {
+		log.Printf("[content-pipeline] fingerprint failed shop=%s: %v（退化为全量重跑）", shopID, fpErr)
+		fingerprints = nil
+	}
+	var previous *contentFingerprintSet
+	var cachedCodes map[string]bool
+	if !force && fingerprints != nil {
+		previous = a.loadLastContentFingerprint(shopID)
+		if previous != nil {
+			// 指纹命中只是必要条件：正文可能已被缓存清理，缺内容时必须重跑
+			cachedCodes = a.loadContentPipelineCachedCodes(shopID)
+		}
 	}
 
 	now := time.Now().UTC()
@@ -245,14 +271,15 @@ func (a *app) createContentPipelineJob(user *merchantUser, shopID, trigger strin
 
 	if _, err := tx.Exec(`INSERT INTO content_pipeline_jobs
 		(id, user_id, merchant_id, shop_id, trigger_source, status, total_pages,
-		 total_sections, include_industry, include_plan, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 total_sections, include_industry, include_plan, fingerprint_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		job.ID, job.UserID, job.MerchantID, job.ShopID, job.Trigger, job.Status,
 		len(contentPipelineBlueprint), job.TotalSections, boolToTinyInt(includeIndustry),
-		boolToTinyInt(includePlan), now, now); err != nil {
+		boolToTinyInt(includePlan), encodeContentFingerprints(fingerprints), now, now); err != nil {
 		return nil, err
 	}
 
+	reusedPages := 0
 	for i, page := range contentPipelineBlueprint {
 		sections := make([]contentTaskSection, 0, len(page.Chapters))
 		for _, chapter := range page.Chapters {
@@ -277,18 +304,47 @@ func (a *app) createContentPipelineJob(user *merchantUser, shopID, trigger strin
 			status = contentTaskSkipped
 			message = "本次未启用执行方案生成"
 		}
+
+		// 数据指纹命中：该页依赖的数据域自上次成功生成以来没有变化，直接沿用上次内容。
+		// 标记成 skipped 但对进度按「已完成」计，前端看到的是这一页有内容、只是没重跑。
+		progress := 0
+		sectionDone := 0
+		doneCodes := ""
+		if page.Kind == contentTaskKindPage && status == contentTaskQueued && !force &&
+			previous != nil && !contentPageDataChanged(page.Key, previous, fingerprints) &&
+			contentPageCacheReady(cachedCodes, page) {
+			status = contentTaskSkipped
+			message = contentPipelineReusedMessage
+			progress = 100
+			sectionDone = sectionTotal
+			codes := make([]string, 0, len(page.Chapters))
+			for _, chapter := range page.Chapters {
+				codes = append(codes, chapter.Code)
+			}
+			if raw, err := json.Marshal(codes); err == nil {
+				doneCodes = string(raw)
+			}
+			reusedPages++
+		}
+
 		sectionsJSON, _ := json.Marshal(sections)
 		if _, err := tx.Exec(`INSERT INTO content_pipeline_tasks
 			(id, job_id, user_id, merchant_id, shop_id, page_key, page_label,
 			 domain_id, domain_index, domain_label, domain_color, constellation, kind,
-			 status, message, sections_json, section_total, sort_no, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			 status, message, sections_json, section_total, section_done, done_codes_json,
+			 progress, sort_no, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			newContentPipelineID("cpt_"), job.ID, job.UserID, job.MerchantID, job.ShopID,
 			page.Key, page.Label, page.DomainID, page.DomainIndex, page.DomainLabel,
 			page.DomainColor, page.Constellation, page.Kind,
-			status, message, string(sectionsJSON), sectionTotal, i, now, now); err != nil {
+			status, message, string(sectionsJSON), sectionTotal, sectionDone, doneCodes,
+			progress, i, now, now); err != nil {
 			return nil, err
 		}
+	}
+	if reusedPages > 0 {
+		log.Printf("[content-pipeline] job=%s 复用 %d/%d 个页面（数据指纹未变化）",
+			job.ID, reusedPages, len(contentPipelineBlueprint))
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -312,16 +368,20 @@ func boolToTinyInt(v bool) int {
 }
 
 // recountContentPipelineJob 用任务表重算作业的计数（页面数 / 章节数）
+//
+// 口径（2026-12-01 调整）：市场指数是「本流水线不执行」的占位任务，任何口径都不计入；
+// 因数据未变化而 skipped 的页面则计入 total 与 done——对用户而言这些页面有内容可看，
+// 只是没有重新调用 AI，若不计入会让进度显示成「4/17」这种有误导性的数字。
 func (a *app) recountContentPipelineJob(jobID string) {
 	var totalPages, donePages, failedPages, totalSections, doneSections int
 	row := a.db.QueryRow(`SELECT
-		SUM(CASE WHEN status <> ? THEN 1 ELSE 0 END),
+		SUM(CASE WHEN page_key <> 'market-index' THEN 1 ELSE 0 END),
+		SUM(CASE WHEN status = ? THEN 1 WHEN status = ? AND page_key <> 'market-index' THEN 1 ELSE 0 END),
 		SUM(CASE WHEN status = ? THEN 1 ELSE 0 END),
-		SUM(CASE WHEN status = ? THEN 1 ELSE 0 END),
-		SUM(CASE WHEN status <> ? THEN section_total ELSE 0 END),
+		SUM(CASE WHEN page_key <> 'market-index' THEN section_total ELSE 0 END),
 		SUM(section_done)
 		FROM content_pipeline_tasks WHERE job_id = ?`,
-		contentTaskSkipped, contentTaskSucceeded, contentTaskFailed, contentTaskSkipped, jobID)
+		contentTaskSucceeded, contentTaskSkipped, contentTaskFailed, jobID)
 	if err := row.Scan(&totalPages, &donePages, &failedPages, &totalSections, &doneSections); err != nil {
 		return
 	}
@@ -375,10 +435,24 @@ func (a *app) runContentPipeline(jobID string) {
 	if concurrency < 1 {
 		concurrency = 1
 	}
+	// 数据指纹命中的页面在创建时就已落成 skipped，这里只跑还需要生成的页面。
+	queuedPages := 0
+	for i := range pageTasks {
+		if pageTasks[i].Status == contentTaskQueued {
+			queuedPages++
+		}
+	}
+	if queuedPages < len(pageTasks) {
+		log.Printf("[content-pipeline] job=%s 本轮跳过 %d 个未变化页面，实际生成 %d 个",
+			jobID, len(pageTasks)-queuedPages, queuedPages)
+	}
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	for i := range pageTasks {
 		task := pageTasks[i]
+		if task.Status != contentTaskQueued {
+			continue
+		}
 		wg.Add(1)
 		sem <- struct{}{}
 		go func() {
@@ -418,7 +492,15 @@ func (a *app) runContentPipeline(jobID string) {
 
 	if planTask, err := a.loadContentPipelineTaskByKind(jobID, contentTaskKindPlan); err == nil && planTask != nil &&
 		planTask.Status == contentTaskQueued {
-		a.runContentPlanTask(ctx, job, user, *planTask)
+		if queuedPages == 0 || a.contentPipelineDataUnchanged(jobID, job.ShopID) {
+			// ① 全部页面都沿用旧内容，前提没变；② 有页面重跑但只是因为缓存正文被清理
+			// （数据指纹整体未变），方案结论不会变。两种情况都直接复用上次方案，
+			// 省掉四个周期共约 11 万 token。
+			a.markContentTaskSkipped(planTask.ID, contentPipelineReusedMessage)
+			log.Printf("[content-pipeline] job=%s 数据未变化（重跑 %d 页仅补正文），执行方案沿用上次结果", jobID, queuedPages)
+		} else {
+			a.runContentPlanTask(ctx, job, user, *planTask)
+		}
 	}
 
 	industryWG.Wait()
@@ -431,6 +513,10 @@ func (a *app) runContentPipeline(jobID string) {
 	a.db.QueryRow(`SELECT COALESCE(SUM(section_done), 0) FROM content_pipeline_tasks WHERE job_id = ?`, jobID).Scan(&doneSections)
 	status := contentJobSucceeded
 	message := "全部页面内容已生成"
+	if queuedPages == 0 && failed == 0 {
+		// 数据指纹判定本轮无需重算：页面全部沿用旧内容，行业与方案也各自复用
+		message = "数据未变化，已沿用上次生成的全部内容"
+	}
 	switch {
 	case failed > 0 && doneSections == 0:
 		// 一条内容都没落库：整单失败，前端显示为异常而不是「部分成功」，
@@ -446,9 +532,28 @@ func (a *app) runContentPipeline(jobID string) {
 	log.Printf("[content-pipeline] finish job=%s status=%s failed=%d", jobID, status, failed)
 }
 
+// markContentTaskSkipped 把任务标记为「跳过但已完成」：进度按 100% 计，
+// 章节数按满额计，前端表现为这一页有内容、只是本轮没有重新生成。
+func (a *app) markContentTaskSkipped(taskID, message string) {
+	if strings.TrimSpace(taskID) == "" {
+		return
+	}
+	now := time.Now().UTC()
+	a.db.Exec(`UPDATE content_pipeline_tasks SET status = ?, progress = 100,
+		section_done = section_total, message = ?, duration_ms = 0, finished_at = ?, updated_at = ?
+		WHERE id = ?`,
+		contentTaskSkipped, truncateReportMessage(message, 480), now, now, taskID)
+}
+
 func (a *app) finishContentPipelineJob(jobID, status, message string) {
 	now := time.Now().UTC()
 	a.recountContentPipelineJob(jobID)
+	// 只有整单成功才保留指纹。有页面失败时，这批数据对应的内容并没有全部落库，
+	// 若把指纹留着，下次触发会把这些失败页面误判成「数据未变化、沿用上次」，
+	// 结果是用户永远看不到它们。清空指纹等于强制下次全量重来。
+	if status != contentJobSucceeded {
+		a.db.Exec(`UPDATE content_pipeline_jobs SET fingerprint_json = NULL WHERE id = ?`, jobID)
+	}
 	a.db.Exec(`UPDATE content_pipeline_jobs SET status = ?, message = ?, finished_at = ?, updated_at = ? WHERE id = ?`,
 		status, truncateReportMessage(message, 480), now, now, jobID)
 	if job, err := a.loadContentPipelineJobRow(jobID); err == nil && job != nil {

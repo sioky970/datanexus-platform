@@ -206,6 +206,8 @@ func (a *app) handleContentPipelineTrigger(w http.ResponseWriter, r *http.Reques
 		ShopID          string `json:"shopId"`
 		IncludeIndustry *bool  `json:"includeIndustry"`
 		IncludePlan     *bool  `json:"includePlan"`
+		// Force=true 强制全量重跑，忽略数据指纹（用户明确要求「重新生成」时使用）。
+		Force bool `json:"force"`
 	}
 	if err := decodeJSON(r, &payload); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error(), 40001)
@@ -227,7 +229,7 @@ func (a *app) handleContentPipelineTrigger(w http.ResponseWriter, r *http.Reques
 	if payload.IncludePlan != nil {
 		includePlan = *payload.IncludePlan
 	}
-	job, err := a.createContentPipelineJob(user, shopID, contentPipelineTriggerManual, includeIndustry, includePlan)
+	job, err := a.createContentPipelineJob(user, shopID, contentPipelineTriggerManual, includeIndustry, includePlan, payload.Force)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), 50001)
 		return
@@ -342,7 +344,7 @@ func (a *app) maybeTriggerContentPipeline(user *merchantUser, shopID string) {
 			log.Printf("[content-pipeline] trigger skipped: in cooldown shop=%s", effectiveShop)
 			return
 		}
-		job, err := a.createContentPipelineJob(user, effectiveShop, contentPipelineTriggerIngestion, true, true)
+		job, err := a.createContentPipelineJob(user, effectiveShop, contentPipelineTriggerIngestion, true, true, false)
 		if err != nil {
 			log.Printf("[content-pipeline] trigger failed shop=%s: %v", effectiveShop, err)
 			return
