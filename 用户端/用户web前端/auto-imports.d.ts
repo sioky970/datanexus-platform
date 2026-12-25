@@ -135,6 +135,7 @@ declare global {
   const Image: typeof import('lucide-react').Image
   const ImagePlus: typeof import('lucide-react').ImagePlus
   const Inbox: typeof import('lucide-react').Inbox
+  const Infinity: typeof import('lucide-react').Infinity
   const Info: typeof import('lucide-react').Info
   const InfoIcon: typeof import('lucide-react').InfoIcon
   const Key: typeof import('lucide-react').Key
@@ -214,6 +215,7 @@ declare global {
   const SearchIcon: typeof import('lucide-react').SearchIcon
   const Section: typeof import('lucide-react').Section
   const Send: typeof import('lucide-react').Send
+  const SendHorizonal: typeof import('lucide-react').SendHorizonal
   const ServerIcon: typeof import('lucide-react').ServerIcon
   const Settings: typeof import('lucide-react').Settings
   const Settings2: typeof import('lucide-react').Settings2

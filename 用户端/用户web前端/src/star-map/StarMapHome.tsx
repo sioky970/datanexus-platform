@@ -440,6 +440,58 @@ export default function StarMapHome({ isDark, visibleIds, onOpenPage, onPeekPage
             })}
         </svg>
 
+        {/* 星域说明（2026-12-01）：星系圆心处的常驻铭牌。
+            两行结构（阶段名 + 定位句）上下分开，给恒星本体让出中间位置，
+            避免文字被星体压住；用高不透明文字 + 中性投影保证对比度，
+            不套用星环渐变。pointer-events-none，不参与任何交互。 */}
+        {domains.map((d) => {
+          const c = centers[d.id];
+          const dimmed = isFocusDim(d.id);
+          const active = hoverDomainId === d.id || focused?.id === d.id;
+          return (
+            <div
+              key={`sm-desc-${d.id}`}
+              className="pointer-events-none absolute flex select-none flex-col items-center whitespace-nowrap text-center"
+              aria-hidden="true"
+              style={{
+                left: c.x,
+                top: c.y,
+                transform: "translate(-50%, -50%)",
+                zIndex: 1,
+                gap: 40,
+                opacity: dimmed ? 0.12 : active ? 1 : 0.82,
+                transition: "opacity 420ms",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 19,
+                  fontWeight: 600,
+                  letterSpacing: "0.22em",
+                  color: isDark ? "rgba(255,255,255,0.96)" : "rgba(15,23,42,0.92)",
+                  textShadow: isDark
+                    ? "0 1px 6px rgba(0,0,0,0.9), 0 0 24px rgba(0,0,0,0.55)"
+                    : "0 1px 6px rgba(255,255,255,0.95)",
+                }}
+              >
+                {d.label}
+              </span>
+              <span
+                style={{
+                  fontSize: 11.5,
+                  letterSpacing: "0.16em",
+                  color: isDark ? "rgba(255,255,255,0.66)" : "rgba(15,23,42,0.62)",
+                  textShadow: isDark
+                    ? "0 1px 5px rgba(0,0,0,0.85)"
+                    : "0 1px 5px rgba(255,255,255,0.9)",
+                }}
+              >
+                {d.tagline.replace(/\s*·\s*/g, "，")}
+              </span>
+            </div>
+          );
+        })}
+
         {/* 恒星 + 轨道环 */}
         {domains.map((d) => {
           const c = centers[d.id];
